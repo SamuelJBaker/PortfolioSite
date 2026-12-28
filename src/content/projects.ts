@@ -19,15 +19,23 @@ export const projects: Project[] = [
   {
     slug: "lalto",
     title: "LALTO: Inverse Rendering for Artistic Parameter Recovery",
-    timeframe: "Jun 2026 to Present",
-    location: "UVA capstone",
+    timeframe: "Jun 2026 to Dec 2026",
+    location: "UVA undergraduate thesis",
     tags: ["Inverse Rendering", "Path Tracing", "PyTorch", "Differentiable Rendering", "Identifiability"],
     highlights: [
-      "Built an end-to-end inverse-rendering system recovering a 9-parameter artistic vector from a single rendered image: OpenGL compute path tracer as forward model, a 33,031-render labeled corpus with hash-stamped provenance, and a multi-head ResNet-18 regressor.",
-      "Ported the renderer's post-process chain to a differentiable PyTorch model matching the C++/GLSL original within one 8-bit code value, then added per-image gradient refinement against the exact forward model.",
-      "Replaced the predictor (2 of 8 pre-registered thresholds) with per-image inversion under L-BFGS continuation with restarts: 8 of 8 thresholds, mean error cut 62 percent, re-render LPIPS 1.4e-5; recovered vectors re-render on unseen geometry under threshold in every tested pair.",
+      "Built a system that looks at a single rendered image and works out the nine artistic settings that produced its look. It combines a GPU path tracer (OpenGL compute) that renders the images, a dataset of 33,031 renders each labeled with the exact settings used, and a ResNet-18 neural network trained to predict the settings from an image.",
+      "Rebuilt the renderer's finishing steps in PyTorch so they match the original C++/GLSL output to within the smallest step an 8-bit image can show. That makes it possible to measure how a small change in any setting changes the picture, and to use that to refine each guess.",
+      "The network alone met 2 of the 8 accuracy targets set before testing. Replacing it with a per-image search that keeps adjusting the settings until the re-rendered image matches met all 8 and cut average error by 62 percent. The re-rendered images are visually indistinguishable from the originals, and the recovered settings reproduce the same look on scenes the system had never seen.",
     ],
-    note: "Capstone report available on request; repo public after the final read.",
+    links: [
+      { label: "Read thesis (PDF)", href: assetUrl("papers/lalto-thesis.pdf") },
+      { label: "Libra record (DOI)", href: "https://doi.org/10.18130/gjnh-yg75", external: true },
+      {
+        label: "Github repo",
+        href: "https://github.com/SamuelJBaker/LALTO---Learned-Artistic-Light-Transport-Operators",
+        external: true,
+      },
+    ],
     featured: true,
   },
   {

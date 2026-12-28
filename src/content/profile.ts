@@ -13,9 +13,9 @@ export type Profile = {
 
 export const profile: Profile = {
   name: "Samuel J. Baker IV",
-  tagline: "Computer Science (AI) at UVA",
+  tagline: "Computer Science (AI) graduate, UVA",
   bio: [
-    "I am a Computer Science student at the University of Virginia on the AI track, graduating in December 2026, focused on building production-minded ML systems with measurable performance. My work spans computer vision and applied ML, from data pipelines and model training to evaluation and inference optimization. In parallel, I do performance engineering in C++: profiling hot paths, improving memory layout, and building tooling that keeps systems fast as they scale. At Scaffold Education, I build the platform and infrastructure behind a production LMS used daily by 90+ students.",
+    "I completed my B.S. in Computer Science (AI & ML concentration) at the University of Virginia in December 2026, a semester early, and I focus on building production-minded ML systems with measurable performance. My work spans computer vision and applied ML, from data pipelines and model training to evaluation and inference optimization. In parallel, I do performance engineering in C++: profiling hot paths, improving memory layout, and building tooling that keeps systems fast as they scale. At Scaffold Education, I build the platform and infrastructure behind a production LMS used daily by 90+ students.",
     "Outside of code, I care about game design, weightlifting, film, music (guitar), and reading. If you want a quick snapshot of what I am doing other than projects, scroll to the Now section.",
   ],
   email: "samuel.j.baker908@gmail.com",
