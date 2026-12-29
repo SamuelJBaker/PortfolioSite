@@ -7,13 +7,14 @@ const targets: Record<string, () => string> = {
   github: () => profile.github,
   linkedin: () => profile.linkedin,
   uses: () => "/uses",
+  listening: () => "/listening",
   email: () => `mailto:${profile.email}`,
   chess: () => chessProfileUrl,
 };
 
 register({
   name: "open",
-  summary: "Opens resume, github, linkedin, uses, email, or chess",
+  summary: "Opens resume, github, linkedin, uses, listening, email, or chess",
   usage: "open <target>",
   run: ([target], ctx) => {
     const key = (target ?? "").toLowerCase();

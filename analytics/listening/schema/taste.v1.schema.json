@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://samueljbaker.dev/schema/taste.v1.schema.json",
+  "title": "taste.v1",
+  "description": "Listening analytics artifact for the /listening page. Timestamps are UTC seconds; dates are YYYY-MM-DD in meta.timezone; floats carry 4 decimals.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["meta", "axes", "artists", "clusters", "eras", "windows", "profiles", "drift"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version", "seed", "config_hash", "listen_count", "first_listen",
+        "last_listen", "sources", "coverage", "timezone", "behavior_method", "alpha",
+        "era_method"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "seed": { "type": "integer" },
+        "config_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "listen_count": { "type": "integer", "minimum": 0 },
+        "first_listen": { "$ref": "#/$defs/timestamp" },
+        "last_listen": { "$ref": "#/$defs/timestamp" },
+        "sources": {
+          "type": "array",
+          "items": { "enum": ["listenbrainz", "spotify"] },
+          "uniqueItems": true
+        },
+        "timezone": { "type": "string" },
+        "behavior_method": { "enum": ["sppmi", "sgns"] },
+        "alpha": { "type": "number", "minimum": 0, "maximum": 1 },
+        "era_method": { "enum": ["pelt", "calendar_year"] },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "artists", "map_artists", "pct_listens_with_artist_mbid",
+            "pct_artists_with_tag", "pct_listens_with_tag", "pct_listens_on_map"
+          ],
+          "properties": {
+            "artists": { "type": "integer", "minimum": 0 },
+            "map_artists": { "type": "integer", "minimum": 0 },
+            "pct_listens_with_artist_mbid": { "$ref": "#/$defs/percent" },
+            "pct_artists_with_tag": { "$ref": "#/$defs/percent" },
+            "pct_listens_with_tag": { "$ref": "#/$defs/percent" },
+            "pct_listens_on_map": { "$ref": "#/$defs/percent" }
+          }
+        }
+      }
+    },
+    "axes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "label", "description", "display_min", "display_max"],
+        "properties": {
+          "key": { "$ref": "#/$defs/axisKey" },
+          "label": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "display_min": { "type": "number", "minimum": 0, "maximum": 1 },
+          "display_max": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "artists": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id", "name", "plays", "first_listen", "last_listen", "x", "y", "cluster", "core",
+          "affinity", "top_tags", "content_source"
+        ],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "plays": { "type": "integer", "minimum": 1 },
+          "first_listen": { "$ref": "#/$defs/timestamp" },
+          "last_listen": { "$ref": "#/$defs/timestamp" },
+          "x": { "type": "number", "minimum": -1, "maximum": 1 },
+          "y": { "type": "number", "minimum": -1, "maximum": 1 },
+          "cluster": { "type": "integer", "minimum": 0 },
+          "core": { "type": "boolean" },
+          "affinity": { "type": "number", "minimum": -1, "maximum": 1 },
+          "top_tags": { "type": "array", "maxItems": 3, "items": { "type": "string" } },
+          "content_source": { "enum": ["tags", "recording_tags", "imputed", "none"] }
+        }
+      }
+    },
+    "clusters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "top_tags", "size", "core_size", "cx", "cy"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 0 },
+          "label": { "type": "string", "minLength": 1 },
+          "top_tags": { "type": "array", "maxItems": 3, "items": { "type": "string" } },
+          "size": { "type": "integer", "minimum": 1 },
+          "core_size": { "type": "integer", "minimum": 0 },
+          "cx": { "type": "number", "minimum": -1, "maximum": 1 },
+          "cy": { "type": "number", "minimum": -1, "maximum": 1 }
+        }
+      }
+    },
+    "eras": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id", "start", "end", "label", "n_listens", "low_confidence", "values",
+          "top_artists", "top_tags"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^era-[0-9]{2}$" },
+          "start": { "$ref": "#/$defs/date" },
+          "end": { "$ref": "#/$defs/date" },
+          "label": { "type": "string", "minLength": 1 },
+          "n_listens": { "type": "integer", "minimum": 0 },
+          "low_confidence": { "type": "boolean" },
+          "values": { "$ref": "#/$defs/axisValues" },
+          "top_artists": { "$ref": "#/$defs/topArtists" },
+          "top_tags": { "type": "array", "maxItems": 5, "items": { "type": "string" } },
+          "artist_plays": { "$ref": "#/$defs/artistPlays" }
+        }
+      }
+    },
+    "windows": {
+      "description": "Monthly windows, oldest first; the scrubber steps through these.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id", "start", "end", "era_id", "partial", "n_listens", "low_confidence", "values",
+          "top_artists", "top_tags", "artist_plays"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
+          "start": { "$ref": "#/$defs/date" },
+          "end": { "$ref": "#/$defs/date" },
+          "era_id": { "type": "string", "pattern": "^era-[0-9]{2}$" },
+          "partial": {
+            "description": "The calendar span starts before the first listen or ends after the last.",
+            "type": "boolean"
+          },
+          "n_listens": { "type": "integer", "minimum": 0 },
+          "low_confidence": { "type": "boolean" },
+          "values": { "$ref": "#/$defs/axisValues" },
+          "top_artists": { "$ref": "#/$defs/topArtists" },
+          "top_tags": { "type": "array", "maxItems": 5, "items": { "type": "string" } },
+          "artist_plays": { "$ref": "#/$defs/artistPlays" }
+        }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["all_time", "recent", "window_median"],
+      "properties": {
+        "window_median": {
+          "description": "Per-axis median over the non-null monthly window values: the typical month.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n_windows", "values"],
+          "properties": {
+            "n_windows": { "type": "integer", "minimum": 0 },
+            "values": { "$ref": "#/$defs/axisValues" }
+          }
+        },
+        "all_time": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n_listens", "values"],
+          "properties": {
+            "n_listens": { "type": "integer", "minimum": 0 },
+            "values": { "$ref": "#/$defs/axisValues" }
+          }
+        },
+        "recent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n_listens", "effective_listens", "values", "half_life_days", "t_ref"],
+          "properties": {
+            "n_listens": { "type": "integer", "minimum": 0 },
+            "effective_listens": { "type": "number", "minimum": 0 },
+            "values": { "$ref": "#/$defs/axisValues" },
+            "half_life_days": { "type": "number", "exclusiveMinimum": 0 },
+            "t_ref": { "$ref": "#/$defs/timestamp" }
+          }
+        }
+      }
+    },
+    "drift": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["windows"],
+      "properties": {
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start", "jsd_tags", "jsd_artists"],
+            "properties": {
+              "start": { "$ref": "#/$defs/date" },
+              "jsd_tags": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+              "jsd_artists": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "topArtists": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "plays"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "plays": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "artistPlays": {
+      "description": "Plays per artist id, for artists on the map only.",
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
+    "timestamp": { "type": "integer", "minimum": 0 },
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "percent": { "type": "number", "minimum": 0, "maximum": 100 },
+    "unit": {
+      "description": "null: too few eligible listens for this axis in this profile (burn-in).",
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "axisKey": {
+      "enum": [
+        "breadth", "eclecticism", "discovery", "replay",
+        "artist_binge", "album_mode", "long_session", "night_share"
+      ]
+    },
+    "axisValues": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "breadth", "eclecticism", "discovery", "replay",
+        "artist_binge", "album_mode", "long_session", "night_share"
+      ],
+      "properties": {
+        "breadth": { "$ref": "#/$defs/unit" },
+        "eclecticism": { "$ref": "#/$defs/unit" },
+        "discovery": { "$ref": "#/$defs/unit" },
+        "replay": { "$ref": "#/$defs/unit" },
+        "artist_binge": { "$ref": "#/$defs/unit" },
+        "album_mode": { "$ref": "#/$defs/unit" },
+        "long_session": { "$ref": "#/$defs/unit" },
+        "night_share": { "$ref": "#/$defs/unit" }
+      }
+    }
+  }
+}

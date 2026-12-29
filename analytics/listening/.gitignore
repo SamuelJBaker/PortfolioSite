@@ -1,0 +1,8 @@
+# Raw and intermediate data never enter the repo.
+/data/
+/out/
+.venv
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
