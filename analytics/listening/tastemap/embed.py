@@ -1,4 +1,312 @@
-"""Behavioral, content, and fused artist vectors.
+"""Artist vectors: behavioral (co-listening), content (tags), and fused.
 
-Implemented in step 4.
+Behavioral default: shifted positive PMI over artist co-occurrence inside
+session sequences, factorized by SVD. This is the matrix-factorization form of
+skip-gram with negative sampling (Levy and Goldberg 2014) and is steadier than
+SGNS on a corpus this small. gensim Word2Vec is available for comparison.
+
+All SVDs here are dense and exact (numpy LAPACK): the matrices are a few
+hundred rows, and it keeps the result free of iterative-solver randomness.
 """
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from tastemap.sessions import collapse_repeats
+
+
+@dataclass(frozen=True)
+class Embedding:
+    ids: list[str]  # vocabulary, by plays (desc) then id
+    behavior: np.ndarray  # (n, behavior_dim), rows L2-normalized or zero
+    content: np.ndarray  # (n, content_dim), rows L2-normalized or zero
+    fused: np.ndarray  # (n, behavior_dim + content_dim)
+    has_behavior: np.ndarray  # bool (n,)
+    has_content: np.ndarray  # bool (n,)
+    behavior_method: str
+
+    def index(self) -> dict[str, int]:
+        return {artist_id: i for i, artist_id in enumerate(self.ids)}
+
+
+# -- helpers -------------------------------------------------------------------
+
+
+def build_vocabulary(plays: dict[str, int], min_artist_plays: int) -> list[str]:
+    kept = [artist for artist, count in plays.items() if count >= min_artist_plays]
+    return sorted(kept, key=lambda artist: (-plays[artist], artist))
+
+
+def l2_normalize_rows(matrix: np.ndarray) -> np.ndarray:
+    norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+    safe = np.where(norms > 0, norms, 1.0)
+    return np.where(norms > 0, matrix / safe, 0.0)
+
+
+def _fix_signs(u: np.ndarray) -> np.ndarray:
+    """Make the largest-magnitude entry of each column positive, so the SVD
+    basis does not depend on LAPACK's arbitrary sign choice."""
+    if u.size == 0:
+        return u
+    pivots = np.argmax(np.abs(u), axis=0)
+    signs = np.sign(u[pivots, np.arange(u.shape[1])])
+    signs[signs == 0] = 1.0
+    return u * signs
+
+
+def svd_reduce(matrix: np.ndarray, dim: int, power: float) -> np.ndarray:
+    """Top-`dim` left singular vectors scaled by singular values ** power.
+
+    Output always has `dim` columns; missing ranks are zero-padded.
+    """
+    n = matrix.shape[0]
+    out = np.zeros((n, dim), dtype=np.float64)
+    if n == 0 or matrix.shape[1] == 0 or not np.any(matrix):
+        return out
+    u, s, _vt = np.linalg.svd(matrix, full_matrices=False)
+    keep = min(dim, int(np.sum(s > 1e-10)))
+    out[:, :keep] = _fix_signs(u[:, :keep]) * (s[:keep] ** power)
+    # An all-zero input row is exactly zero in theory but comes back as
+    # ~1e-17 noise, which L2 normalization would blow up into a fake vector.
+    out[~np.any(matrix != 0, axis=1)] = 0.0
+    return out
+
+
+# -- behavioral ----------------------------------------------------------------
+
+
+def vocab_sequences(sequences: Sequence[Sequence[str]], vocab: Sequence[str]) -> list[list[str]]:
+    """Drop out-of-vocabulary artists, then collapse repeats again."""
+    known = set(vocab)
+    filtered = (collapse_repeats([a for a in seq if a in known]) for seq in sequences)
+    return [seq for seq in filtered if len(seq) >= 2]
+
+
+def cooccurrence(
+    sequences: Sequence[Sequence[str]], vocab: Sequence[str], window: int
+) -> np.ndarray:
+    """Symmetric counts of artist pairs at most `window` steps apart."""
+    index = {artist: i for i, artist in enumerate(vocab)}
+    counts = np.zeros((len(vocab), len(vocab)), dtype=np.float64)
+    for seq in sequences:
+        ids = [index[a] for a in seq]
+        for i, left in enumerate(ids):
+            for right in ids[i + 1 : i + 1 + window]:
+                if left != right:
+                    counts[left, right] += 1.0
+                    counts[right, left] += 1.0
+    return counts
+
+
+def sppmi(counts: np.ndarray, k: float) -> np.ndarray:
+    """max(PMI - log k, 0) with PMI = log(#(w,c) * D / (#w * #c))."""
+    total = counts.sum()
+    if total == 0:
+        return np.zeros_like(counts)
+    rows = counts.sum(axis=1, keepdims=True)
+    cols = counts.sum(axis=0, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pmi = np.log(counts * total / (rows * cols))
+    pmi[~np.isfinite(pmi)] = -np.inf
+    return np.maximum(pmi - math.log(k), 0.0)
+
+
+def behavior_sppmi(
+    sequences: Sequence[Sequence[str]], vocab: Sequence[str], window: int, k: float, dim: int
+) -> np.ndarray:
+    matrix = sppmi(cooccurrence(sequences, vocab, window), k)
+    return svd_reduce(matrix, dim, power=0.5)
+
+
+def behavior_sgns(
+    sequences: Sequence[Sequence[str]],
+    vocab: Sequence[str],
+    window: int,
+    dim: int,
+    negative: int,
+    epochs: int,
+    seed: int,
+) -> np.ndarray:
+    """gensim skip-gram with negative sampling. Comparison only."""
+    try:
+        from gensim.models import Word2Vec
+    except ImportError as exc:
+        raise RuntimeError("--behavior sgns needs gensim: uv sync --extra sgns") from exc
+    model = Word2Vec(
+        sentences=[list(seq) for seq in sequences],
+        sg=1,
+        negative=negative,
+        window=window,
+        vector_size=dim,
+        epochs=epochs,
+        workers=1,
+        seed=seed,
+        min_count=1,
+        sorted_vocab=1,
+        hashfxn=_stable_hash,
+    )
+    out = np.zeros((len(vocab), dim), dtype=np.float64)
+    for i, artist in enumerate(vocab):
+        if artist in model.wv:
+            out[i] = model.wv[artist]
+    return out
+
+
+def _stable_hash(text: str) -> int:
+    """gensim seeds each word vector from hash(word); the builtin hash is
+    salted per process, so use a fixed one."""
+    import zlib
+
+    return zlib.crc32(text.encode("utf-8"))
+
+
+# -- content -------------------------------------------------------------------
+
+
+def tfidf(tag_counts: Sequence[dict[str, float]]) -> tuple[np.ndarray, list[str]]:
+    """Rows: artists. tf = tag count, idf = ln((1 + n) / (1 + df)) + 1, rows
+    L2-normalized (the scikit-learn smooth-idf convention)."""
+    tags = sorted({tag for row in tag_counts for tag in row})
+    column = {tag: j for j, tag in enumerate(tags)}
+    matrix = np.zeros((len(tag_counts), len(tags)), dtype=np.float64)
+    for i, row in enumerate(tag_counts):
+        for tag, count in row.items():
+            matrix[i, column[tag]] = float(count)
+    df = np.count_nonzero(matrix, axis=0)
+    idf = np.log((1.0 + len(tag_counts)) / (1.0 + df)) + 1.0
+    return l2_normalize_rows(matrix * idf), tags
+
+
+def content_vectors(tag_counts: Sequence[dict[str, float]], dim: int) -> np.ndarray:
+    matrix, _tags = tfidf(tag_counts)
+    return svd_reduce(matrix, dim, power=1.0)
+
+
+# -- fusion --------------------------------------------------------------------
+
+
+def fuse(behavior: np.ndarray, content: np.ndarray, alpha: float) -> np.ndarray:
+    """z = concat(sqrt(alpha) * b, sqrt(1 - alpha) * c) on L2-normalized blocks,
+    so cosine(z1, z2) = alpha * cos_b + (1 - alpha) * cos_c when both exist."""
+    return np.hstack(
+        [
+            math.sqrt(alpha) * l2_normalize_rows(behavior),
+            math.sqrt(1.0 - alpha) * l2_normalize_rows(content),
+        ]
+    )
+
+
+def build_embedding(
+    sequences: Sequence[Sequence[str]],
+    plays: dict[str, int],
+    artist_tags: dict[str, dict[str, float]],
+    *,
+    min_artist_plays: int,
+    window: int,
+    sppmi_k: float,
+    behavior_dim: int,
+    content_dim: int,
+    alpha: float,
+    method: str = "sppmi",
+    sgns_negative: int = 5,
+    sgns_epochs: int = 50,
+    seed: int = 0,
+) -> Embedding:
+    vocab = build_vocabulary(plays, min_artist_plays)
+    seqs = vocab_sequences(sequences, vocab)
+    if method == "sppmi":
+        raw_behavior = behavior_sppmi(seqs, vocab, window, sppmi_k, behavior_dim)
+    elif method == "sgns":
+        raw_behavior = behavior_sgns(
+            seqs, vocab, window, behavior_dim, sgns_negative, sgns_epochs, seed
+        )
+    else:
+        raise ValueError(f"unknown behavior method: {method}")
+    raw_content = content_vectors([artist_tags.get(a, {}) for a in vocab], content_dim)
+
+    behavior = l2_normalize_rows(raw_behavior)
+    content = l2_normalize_rows(raw_content)
+    return Embedding(
+        ids=vocab,
+        behavior=behavior,
+        content=content,
+        fused=fuse(behavior, content, alpha),
+        has_behavior=np.any(behavior != 0, axis=1),
+        has_content=np.any(content != 0, axis=1),
+        behavior_method=method,
+    )
+
+
+# -- sanity table --------------------------------------------------------------
+
+
+def nearest(
+    matrix: np.ndarray, present: np.ndarray, row: int, count: int
+) -> list[tuple[int, float]]:
+    """Top `count` rows by cosine to `row`, among rows where present is True."""
+    if not present[row]:
+        return []
+    unit = l2_normalize_rows(matrix)
+    scores = unit @ unit[row]
+    order = sorted(
+        (i for i in range(len(scores)) if i != row and present[i]),
+        key=lambda i: (-scores[i], i),
+    )
+    return [(i, float(scores[i])) for i in order[:count]]
+
+
+def neighbor_table(
+    emb: Embedding, names: dict[str, str], plays: dict[str, int], top: int, count: int
+) -> list[dict[str, Any]]:
+    """For the `top` most played artists: neighbors under each space."""
+    both = emb.has_behavior | emb.has_content
+    spaces = {
+        "behavior": (emb.behavior, emb.has_behavior),
+        "content": (emb.content, emb.has_content),
+        "fused": (emb.fused, both),
+    }
+    rows = []
+    for i, artist in enumerate(emb.ids[:top]):
+        row: dict[str, Any] = {
+            "id": artist,
+            "name": names[artist],
+            "plays": plays[artist],
+            "has_behavior": bool(emb.has_behavior[i]),
+            "has_content": bool(emb.has_content[i]),
+        }
+        for label, (matrix, present) in spaces.items():
+            row[label] = [
+                {"name": names[emb.ids[j]], "cosine": round(score, 4)}
+                for j, score in nearest(matrix, present, i, count)
+            ]
+        rows.append(row)
+    return rows
+
+
+def neighbor_markdown(rows: list[dict[str, Any]]) -> str:
+    lines = [
+        "| # | Artist (plays) | Behavior only | Content only | Fused |",
+        "|---|---|---|---|---|",
+    ]
+    for n, row in enumerate(rows, start=1):
+        cells = []
+        for label in ("behavior", "content", "fused"):
+            names = ", ".join(item["name"].replace("|", "/") for item in row[label])
+            cells.append(names or "(no vector)")
+        lines.append(f"| {n} | {row['name']} ({row['plays']}) | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def tag_weights(tags: list[dict[str, Any]]) -> dict[str, float]:
+    return {tag["tag"]: float(tag["count"]) for tag in tags}
+
+
+def play_counts(artist_ids: Sequence[str]) -> dict[str, int]:
+    return dict(Counter(artist_ids))

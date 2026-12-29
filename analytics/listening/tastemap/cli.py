@@ -4,43 +4,40 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Sequence
-from pathlib import Path
 
 from tastemap.config import Config, load_config
 
 STAGES = ("fetch", "enrich", "build", "preview", "all")
 
 
-def table_path(cfg: Config) -> Path:
-    return cfg.out_dir / "listens.sqlite"
-
-
 def run_fetch(cfg: Config, args: argparse.Namespace) -> None:
     """Refresh the raw cache, then merge sources into out/listens.sqlite."""
-    from tastemap import ingest_listenbrainz, ingest_spotify, merge
+    from tastemap import ingest_listenbrainz, ingest_spotify, merge, pipeline
 
     ingest_listenbrainz.fetch(cfg)
     lb = ingest_listenbrainz.load_listens(cfg)
     history = ingest_spotify.load_history(cfg.data_dir / "spotify", cfg.spotify.min_ms_played)
     merged = merge.merge_listens(lb, history.listens, cfg.merge.tolerance_seconds)
-    merge.write_table(table_path(cfg), merged)
+    merge.write_table(pipeline.table_path(cfg), merged)
     matched = sum(1 for row in merged if row.source == merge.SOURCE_MERGED)
     print(
         f"fetch: {len(lb)} listenbrainz + {len(history.listens)} spotify listens, "
-        f"{matched} matched, {len(merged)} rows in {table_path(cfg).name}"
+        f"{matched} matched, {len(merged)} rows in {pipeline.table_path(cfg).name}"
     )
 
 
 def run_enrich(cfg: Config, args: argparse.Namespace) -> None:
     """Resolve artist tags; write out/enrichment.json and out/coverage.json."""
-    from tastemap import enrich, merge
+    from tastemap import enrich, merge, pipeline
 
-    enrich.run(cfg, merge.read_table(table_path(cfg)))
+    enrich.run(cfg, merge.read_table(pipeline.table_path(cfg)))
 
 
 def run_build(cfg: Config, args: argparse.Namespace) -> None:
     """Sessions through export. Never touches the network."""
-    raise NotImplementedError("build arrives in steps 4 to 8")
+    from tastemap import pipeline
+
+    pipeline.build(cfg, args.behavior)
 
 
 def run_preview(cfg: Config, args: argparse.Namespace) -> None:
