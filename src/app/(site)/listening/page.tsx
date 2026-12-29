@@ -4,6 +4,7 @@ import { ListeningView } from "../../../components/listening/ListeningView";
 import { SiteFooter } from "../../../components/SiteFooter";
 import { SiteNav } from "../../../components/SiteNav";
 import { getTaste } from "../../../lib/listening/load";
+import { parseSelection, SELECTION_PARAM } from "../../../lib/listening/selection";
 
 // Reads R2 and KV through the Cloudflare context on every request.
 export const dynamic = "force-dynamic";
@@ -30,8 +31,17 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function ListeningPage() {
-  const taste = await getTaste();
+export default async function ListeningPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [taste, params] = await Promise.all([getTaste(), searchParams]);
+  // ?m=YYYY-MM picks the month on first paint; the client keeps the URL in step after that.
+  const initialSelection = parseSelection(
+    params[SELECTION_PARAM],
+    taste ? taste.windows.map((w) => w.id) : []
+  );
 
   return (
     <div className="relative min-h-screen bg-transparent text-neutral-100 overflow-hidden">
@@ -46,7 +56,7 @@ export default async function ListeningPage() {
         </header>
 
         {taste ? (
-          <ListeningView taste={taste} />
+          <ListeningView taste={taste} initialSelection={initialSelection} />
         ) : (
           <div className="mt-8 rounded-2xl border border-line bg-panel/25 p-6">
             <p className="text-sm text-body">The listening data is not published yet.</p>
