@@ -41,10 +41,11 @@ def run_build(cfg: Config, args: argparse.Namespace) -> None:
 
 
 def run_preview(cfg: Config, args: argparse.Namespace) -> None:
-    """Draw out/preview/*.png and copy them to docs/listening-l1/."""
+    """Draw out/preview/*.png; copy them to preview.docs_dir if it is set."""
     from tastemap import preview
 
-    preview.run(cfg, docs_dir=cfg.root.parent.parent / "docs" / "listening-l1")
+    target = getattr(cfg.preview, "docs_dir", "")
+    preview.run(cfg, docs_dir=(cfg.root / target).resolve() if target else None)
 
 
 def run_all(cfg: Config, args: argparse.Namespace) -> None:
