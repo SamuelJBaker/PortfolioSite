@@ -10,7 +10,8 @@ have been played before, so discovery only counts listens at or after
 first_listen + discovery_lookback_days, and replay only those at or after
 first_listen + replay_lookback_days, in numerator and denominator alike. A
 profile with fewer than min_eligible_listens eligible listens for one of
-these axes reports null for it.
+these axes reports null for it. An artist whose first listen falls inside the
+discovery burn-in is never a discovery, whenever it is played.
 """
 
 from __future__ import annotations
@@ -123,12 +124,19 @@ def listen_features(
 
     first_heard: dict[str, int] = {}
     last_played: dict[tuple[str, str], int] = {}
+    history_start = min((listen.listened_at for listen in listens), default=0)
     for i, listen in enumerate(listens):
         ts, artist = listen.listened_at, artist_ids[i]
         # discovery: the artist's first listen was at most the lookback ago
-        # (the first listen itself counts).
+        # (the first listen itself counts) AND that first listen is itself
+        # past the burn-in. An artist first seen inside the burn-in may be an
+        # old favourite whose earlier plays predate the history, so it never
+        # counts as a discovery.
         first = first_heard.setdefault(artist, ts)
-        flags["discovery"][i] = ts - first <= discovery_lookback_days * DAY
+        flags["discovery"][i] = (
+            first >= history_start + discovery_lookback_days * DAY
+            and ts - first <= discovery_lookback_days * DAY
+        )
         # replay: the same track was played within the lookback.
         track = (artist, normalize_name(listen.track_name))
         previous = last_played.get(track)
@@ -301,3 +309,14 @@ def display_range(values: Sequence[float | None]) -> tuple[float, float]:
     low, high = max(0.0, low), min(1.0, high)
     # The epsilon keeps values that are already on a 0.01 step in place.
     return math.floor(low * 100 + 1e-9) / 100, math.ceil(high * 100 - 1e-9) / 100
+
+
+def window_median(profiles: Sequence[dict[str, float | None]]) -> dict[str, float | None]:
+    """Per-axis median over the non-null values of the monthly windows: the
+    "typical month". Months are comparable with one another; year-long
+    profiles are not (breadth is H / ln N and shrinks as a window grows)."""
+    out: dict[str, float | None] = {}
+    for key in AXIS_KEYS:
+        known = [float(p[key]) for p in profiles if p[key] is not None]
+        out[key] = float(np.median(known)) if known else None
+    return out

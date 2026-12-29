@@ -68,16 +68,20 @@ def test_eclecticism_edges():
 # -- per-listen flags ------------------------------------------------------------
 
 
-def test_discovery_counts_the_first_30_days_of_an_artist():
+def test_discovery_needs_a_first_listen_past_the_burn_in_and_within_30_days():
     f = features_for(
         [
-            (0, "old", "t1", "r"),
-            (30 * DAY, "old", "t2", "r"),  # exactly 30 days: still discovery
-            (30 * DAY + 1, "old", "t3", "r"),  # past the window
-            (40 * DAY, "new", "t4", "r"),  # first listen counts
+            (0, "old", "t1", "r"),  # first listen of the history: inside the burn-in
+            (10 * DAY, "early", "t2", "r"),  # first heard on day 10: inside the burn-in
+            (30 * DAY, "edge", "t3", "r"),  # first heard exactly at the end of the burn-in
+            (35 * DAY, "early", "t4", "r"),  # 25 days after its first listen, but that was burn-in
+            (40 * DAY, "new", "t5", "r"),  # first listen counts
+            (60 * DAY, "edge", "t6", "r"),  # exactly 30 days after its first listen
+            (60 * DAY + 1, "edge", "t7", "r"),  # past the window
+            (70 * DAY + 1, "new", "t8", "r"),  # past the window
         ]
     )
-    assert f.discovery.tolist() == [True, True, False, True]
+    assert f.discovery.tolist() == [False, False, True, False, True, True, False, False]
 
 
 def test_replay_looks_back_7_days_per_track():
@@ -164,7 +168,7 @@ def test_weighted_shares_and_recency_weights():
     assert weights.tolist() == pytest.approx([0.25, 0.5, 1.0])
     out = profile.compute_profile(f, range(3), weights, {})
     assert out["weight"] == pytest.approx(1.75)
-    # discovery flags: [True, True, False]; the first listen is inside the
+    # discovery flags: [False, True, False]; the first listen is inside the
     # 30-day burn-in and drops out of both sides -> 0.5 / (0.5 + 1.0)
     assert out["values"]["discovery"] == pytest.approx(0.5 / 1.5)
     assert out["eligible_listens"] == {"discovery": 2, "replay": 2}
@@ -229,8 +233,8 @@ def test_burn_in_removes_listens_from_numerator_and_denominator():
     # Without burn-in this would be 5 of 8; with it, 1 of the 4 eligible.
     assert out["values"]["discovery"] == pytest.approx(0.25)
     assert out["eligible_listens"]["discovery"] == 4
-    # Flags themselves are unchanged: the first listens still count as context.
-    assert f.discovery.tolist() == [True] * 4 + [False] * 3 + [True]
+    # "old" was first heard inside the burn-in, so it is never a discovery.
+    assert f.discovery.tolist() == [False] * 7 + [True]
 
 
 def test_axis_is_null_below_the_eligible_floor_and_other_axes_are_kept():
@@ -296,3 +300,19 @@ def test_display_range_clamps_to_the_unit_interval():
 def test_display_range_without_values():
     assert profile.display_range([]) == (0.0, 1.0)
     assert profile.display_range([None, None]) == (0.0, 1.0)
+
+
+# -- window median (L2 step 1) ---------------------------------------------------
+
+
+def test_window_median_is_per_axis_over_non_null_values():
+    keys = profile.AXIS_KEYS
+    rows = [dict.fromkeys(keys, v) for v in (0.1, 0.5, 0.2, 0.9)]
+    rows[3]["discovery"] = None  # three values left: median is the middle one
+    rows[0]["replay"] = rows[1]["replay"] = rows[2]["replay"] = rows[3]["replay"] = None
+    median = profile.window_median(rows)
+    assert median["breadth"] == pytest.approx(0.35)  # mean of the two middle values
+    assert median["discovery"] == pytest.approx(0.2)
+    assert median["replay"] is None
+    assert set(median) == set(keys)
+    assert profile.window_median([])["breadth"] is None

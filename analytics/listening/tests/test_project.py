@@ -100,24 +100,47 @@ def test_attach_noise_without_any_cluster_makes_one_non_core_cluster():
     assert affinity[2] == pytest.approx(np.sqrt(0.5))
 
 
-def test_choose_setting_rule():
-    grid = [
-        {"min_cluster_size": 5, "min_samples": 1, "clusters": 12, "noise": 90},
-        {"min_cluster_size": 8, "min_samples": 1, "clusters": 7, "noise": 120},
-        {"min_cluster_size": 8, "min_samples": 2, "clusters": 6, "noise": 110},
-        {"min_cluster_size": 12, "min_samples": 2, "clusters": 5, "noise": 110},
-        {"min_cluster_size": 12, "min_samples": 1, "clusters": 5, "noise": 110},
-        {"min_cluster_size": 12, "min_samples": 3, "clusters": 3, "noise": 50},
-    ]
-    # In range (5 to 8), fewest noise: three tie at 110 -> larger
-    # min_cluster_size, then smaller min_samples.
-    assert project.choose_setting(grid) == {
-        "min_cluster_size": 12, "min_samples": 1, "clusters": 5, "noise": 110, "in_range": True,
-    }  # fmt: skip
-    # Nothing in range: the closest count wins (4 away at 12 vs 2 away at 3).
-    off = [grid[0], grid[5]]
-    assert project.choose_setting(off)["min_cluster_size"] == 12
-    assert project.choose_setting(off)["in_range"] is False
+GRID = [
+    {"min_cluster_size": 5, "min_samples": 1, "clusters": 12, "noise": 90},
+    {"min_cluster_size": 8, "min_samples": 1, "clusters": 7, "noise": 120},
+    {"min_cluster_size": 8, "min_samples": 2, "clusters": 7, "noise": 110},
+    {"min_cluster_size": 12, "min_samples": 2, "clusters": 7, "noise": 110},
+    {"min_cluster_size": 12, "min_samples": 1, "clusters": 7, "noise": 110},
+    {"min_cluster_size": 12, "min_samples": 3, "clusters": 5, "noise": 50},
+    {"min_cluster_size": 5, "min_samples": 3, "clusters": 3, "noise": 10},
+]
+
+
+def key(row):
+    return (row["min_cluster_size"], row["min_samples"])
+
+
+def test_rank_settings_prefers_most_clusters_in_range():
+    ranked = project.rank_settings(GRID)
+    # In range (5 to 8): 7 clusters beat 5 despite more noise. Among the 7s:
+    # fewest noise, then larger min_cluster_size, then smaller min_samples.
+    assert [key(r) for r in ranked[:5]] == [(12, 1), (12, 2), (8, 2), (8, 1), (12, 3)]
+    assert all(r["in_range"] for r in ranked[:5])
+    # Out of range: closest to the range first (3 is 2 away, 12 is 4 away).
+    assert [key(r) for r in ranked[5:]] == [(5, 3), (5, 1)]
+    assert not ranked[5]["in_range"]
+
+
+def test_choose_setting_skips_candidates_with_duplicate_labels():
+    assert key(project.choose_setting(GRID)) == (12, 1)
+    chosen = project.choose_setting(GRID, lambda row: row["min_cluster_size"] == 12)
+    assert key(chosen) == (8, 2) and chosen["duplicate_labels"] is False
+    # Every candidate has duplicates: keep the top-ranked one and say so.
+    chosen = project.choose_setting(GRID, lambda row: True)
+    assert key(chosen) == (12, 1) and chosen["duplicate_labels"] is True
+
+
+def test_has_duplicate_labels_compares_the_tag_triples():
+    a = {"top_tags": ["indie rock", "rock", "pop"]}
+    assert project.has_duplicate_labels([a, {"top_tags": ["indie rock", "rock", "pop"]}])
+    assert not project.has_duplicate_labels([a, {"top_tags": ["rock", "indie rock", "pop"]}])
+    # Untagged clusters carry no label and cannot collide.
+    assert not project.has_duplicate_labels([{"top_tags": []}, {"top_tags": []}, a])
 
 
 def _blobs():

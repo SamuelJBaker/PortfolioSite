@@ -139,7 +139,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "id", "start", "end", "era_id", "n_listens", "low_confidence", "values",
+          "id", "start", "end", "era_id", "partial", "n_listens", "low_confidence", "values",
           "top_artists", "top_tags", "artist_plays"
         ],
         "properties": {
@@ -147,6 +147,10 @@
           "start": { "$ref": "#/$defs/date" },
           "end": { "$ref": "#/$defs/date" },
           "era_id": { "type": "string", "pattern": "^era-[0-9]{2}$" },
+          "partial": {
+            "description": "The calendar span starts before the first listen or ends after the last.",
+            "type": "boolean"
+          },
           "n_listens": { "type": "integer", "minimum": 0 },
           "low_confidence": { "type": "boolean" },
           "values": { "$ref": "#/$defs/axisValues" },
@@ -159,8 +163,18 @@
     "profiles": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["all_time", "recent"],
+      "required": ["all_time", "recent", "window_median"],
       "properties": {
+        "window_median": {
+          "description": "Per-axis median over the non-null monthly window values: the typical month.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n_windows", "values"],
+          "properties": {
+            "n_windows": { "type": "integer", "minimum": 0 },
+            "values": { "$ref": "#/$defs/axisValues" }
+          }
+        },
         "all_time": {
           "type": "object",
           "additionalProperties": false,

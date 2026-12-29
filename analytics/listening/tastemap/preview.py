@@ -6,9 +6,8 @@ it, the /listening page can be too.
 Cluster hues are a fixed categorical order checked for adjacent-pair
 color-vision separation on the site background; each cluster also gets its own
 marker shape and a legend entry, so identity never rests on color alone.
-Clusters past the eighth are drawn in the muted color. Artists that HDBSCAN
-left out and that were attached afterwards (core = false) keep their cluster's
-color and shape at reduced opacity with a thinner outline.
+Clusters past the eighth are drawn in the muted color. Core and attached
+artists are drawn alike; core is a detail for tooltips, not for the eye.
 """
 
 from __future__ import annotations
@@ -122,11 +121,11 @@ def draw_map(doc: dict[str, Any], cfg: Config, path: Path) -> None:
     fig, ax = plt.subplots(figsize=(12, 12), dpi=130)
     sizes = {a["id"]: 10 + 26 * math.sqrt(a["plays"]) for a in artists}
 
-    groups: dict[tuple[int, bool], list[dict[str, Any]]] = {}
+    groups: dict[int, list[dict[str, Any]]] = {}
     for artist in artists:
-        groups.setdefault((artist["cluster"], artist["core"]), []).append(artist)
-    for cluster, is_core in sorted(groups, key=lambda key: (key[1], key[0])):  # core on top
-        members = groups[(cluster, is_core)]
+        groups.setdefault(artist["cluster"], []).append(artist)
+    for cluster in sorted(groups):
+        members = groups[cluster]
         color, marker = _cluster_style(cluster, p.muted)
         ax.scatter(
             [a["x"] for a in members],
@@ -134,10 +133,10 @@ def draw_map(doc: dict[str, Any], cfg: Config, path: Path) -> None:
             s=[sizes[a["id"]] for a in members],
             c=color,
             marker=marker,
-            alpha=0.9 if is_core else 0.38,
+            alpha=0.85,
             edgecolors=p.background,
-            linewidths=0.9 if is_core else 0.35,
-            zorder=3 if is_core else 2,
+            linewidths=0.8,
+            zorder=3,
         )
 
     top = sorted(artists, key=lambda a: (-a["plays"], a["id"]))[: cfg.preview.label_top_artists]
@@ -149,13 +148,9 @@ def draw_map(doc: dict[str, Any], cfg: Config, path: Path) -> None:
                label=f"{c['label']} ({c['size']} artists, {c['core_size']} core)")
         for c in doc["clusters"]
     ]  # fmt: skip
-    handles.append(
-        Line2D([], [], linestyle="", marker="o", markersize=8, color=p.muted, alpha=0.38,
-               label="faded: attached to the nearest cluster (not core)")
-    )  # fmt: skip
     legend = ax.legend(
         handles=handles, loc="upper left", frameon=False, fontsize=8.5, labelcolor=p.text,
-        title="Cluster: top tags of core members", title_fontsize=8.5,
+        title="Cluster: top tags of core members (artists, core)", title_fontsize=8.5,
     )  # fmt: skip
     legend.get_title().set_color(p.muted)
     legend._legend_box.align = "left"
@@ -195,7 +190,8 @@ def _scaled(value: float | None, axis: dict[str, Any]) -> float:
 def draw_polar(doc: dict[str, Any], cfg: Config, path: Path) -> None:
     """One panel per monthly window. Each axis runs from its display_min at
     the center ring to its display_max at the rim; the range is printed under
-    the axis name. all_time is the faint reference; recent is not drawn."""
+    the axis name. The faint reference is the typical month (per-axis median
+    of the windows); all_time and recent are not drawn."""
     p = _style(cfg)
     axes_meta = doc["axes"]
     count = len(axes_meta)
@@ -217,9 +213,8 @@ def draw_polar(doc: dict[str, Any], cfg: Config, path: Path) -> None:
     def ring(values: list[float]) -> list[float]:
         return [inner + (1 - inner) * v for v in values]
 
-    reference = [
-        _scaled(doc["profiles"]["all_time"]["values"][axis["key"]], axis) for axis in axes_meta
-    ]
+    median = doc["profiles"]["window_median"]["values"]
+    reference = [_scaled(median[axis["key"]], axis) for axis in axes_meta]
     eras = {era["id"]: era["label"] for era in doc["eras"]}
 
     for ax in grid.flat[len(windows) :]:
@@ -258,7 +253,7 @@ def draw_polar(doc: dict[str, Any], cfg: Config, path: Path) -> None:
 
     handles = [
         Line2D([], [], color=p.accent, linewidth=2.0, label="this month"),
-        Line2D([], [], color=p.muted, linewidth=1.0, alpha=0.7, label="all time"),
+        Line2D([], [], color=p.muted, linewidth=1.0, alpha=0.7, label="typical month (median)"),
     ]
     fig.legend(
         handles=handles, loc="lower center", ncol=2, frameon=False, fontsize=9,

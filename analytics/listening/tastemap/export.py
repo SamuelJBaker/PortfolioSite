@@ -146,6 +146,7 @@ def build_document(
             "start": info["start"],
             "end": info["end"],
             "era_id": info["era_id"],
+            "partial": info["partial"],
             "n_listens": info["n_listens"],
             "low_confidence": prof["low_confidence"],
             "values": prof["values"],
@@ -157,7 +158,8 @@ def build_document(
     ]
 
     decimals = int(cfg.export.float_decimals)
-    scale_from = [*windows, profiles["all_time"], profiles["recent"]]
+    # Monthly windows only: all_time and recent are not on a month's scale.
+    scale_from = windows
     axes = []
     for axis in AXES:
         # Ranges are taken from the values as exported (already rounded), so a
@@ -212,6 +214,7 @@ def build_document(
                 "half_life_days": recent["half_life_days"],
                 "t_ref": recent["t_ref"],
             },
+            "window_median": profiles["window_median"],
         },
         "drift": {"windows": era_result["drift"]},
     }
