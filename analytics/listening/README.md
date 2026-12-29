@@ -44,14 +44,16 @@ variable `LISTENBRAINZ_USER` overrides it.
   Writes `out/enrichment.json` and `out/coverage.json`.
 - `build` (no network): sessions, embeddings, map, clusters, eras, profiles,
   export. Validates against `schema/taste.v1.schema.json` and fails loudly.
-  Writes `out/taste.v1.json`, `out/export_report.json` (size, sha256),
-  `out/neighbors.md`, `out/profiles_report.json`.
+  Writes `out/taste.v1.json`, `out/export_report.json` (size by section,
+  sha256), and reports for review: `out/neighbors.md`,
+  `out/imputation_report.json`, `out/cluster_grid.json`,
+  `out/profiles_report.json`.
 
 Also:
 
     uv run python -m tastemap preview        # PNGs to out/preview/, copied to preview.docs_dir
     uv run python -m tastemap all            # fetch, enrich, build, preview
-    uv run python -m tastemap build --behavior sgns   # comparison; does not write taste.v1.json
+    uv run python -m tastemap build --behavior sppmi  # comparison; does not write taste.v1.json
     uv run pytest
     uv run ruff check
 
@@ -64,9 +66,20 @@ export plus incremental updates, not repeated full exports.
 Drop the export's `Streaming_History_Audio_*.json` files into `data/spotify/`
 and run `fetch` again. Rows with no track name or under 30 s played are kept
 for skip statistics but are not listens. A Spotify stream and a ListenBrainz
-listen are treated as one play when normalized artist and track match and the
-start times are within 120 s. This rule has only been tested on synthetic
-data; check the match count that `fetch` prints when the real export arrives.
+listen are treated as one play when:
+
+1. both carry a Spotify track id, the ids are equal, and the ListenBrainz
+   timestamp lies between the stream's start minus 120 s and its end plus
+   120 s; or
+2. either side has no id, normalized artist and track match, and the start
+   times are within 120 s.
+
+Only listens submitted through the ListenBrainz Spotify connection carry an id
+(0.75 percent of the history at the time of writing; Last.fm imports have
+none), so most matches will come from rule 2. Both rules have only been tested
+on synthetic data; check the match count that `fetch` prints when the real
+export arrives. `fetch` also writes `out/field_coverage.json` (share of
+listens with spotify_id, isrc, duration_ms).
 
 ## Determinism
 
@@ -75,6 +88,11 @@ cached input and config give a byte-identical `taste.v1.json`: sorted keys,
 floats rounded to 4 decimals, ASCII-escaped, no wall-clock fields.
 `meta.config_hash` is the sha256 of the config (without the `preview`
 section). Compare `sha256` in `out/export_report.json` between builds.
+
+This holds across separate processes and does not depend on `PYTHONHASHSEED`:
+gensim runs with one worker, a fixed seed, a CRC32 hash function instead of
+Python's salted `hash`, and a vocabulary built in sorted order. A test runs
+the build in three interpreters with different hash salts and compares bytes.
 
 ## Publishing to R2
 
@@ -103,34 +121,38 @@ the real bucket rather than local storage. From the repo root:
 | `listenbrainz.recording_batch_size` | 200 | Recording MBIDs per metadata request |
 | `listenbrainz.export_poll_initial` / `export_poll_max` | 30 / 120 | Export polling delays, seconds |
 | `spotify.min_ms_played` | 30000 | Shorter streams are not listens |
-| `merge.tolerance_seconds` | 120 | Cross-source dedupe window (unvalidated) |
+| `merge.tolerance_seconds` | 120 | Cross-source dedupe tolerance, id rule and name rule (unvalidated) |
 | `enrich.min_tag_count` | 2 | Minimum count for tags without a genre MBID |
 | `enrich.top_tags_per_artist` | 10 | Tags per artist in era distributions |
 | `sessions.session_gap_minutes` | 30 | A longer gap starts a new session |
 | `embed.min_artist_plays` | 3 | Vocabulary threshold |
-| `embed.behavior_method` | sppmi | `sppmi` or `sgns` |
-| `embed.cooc_window` | 5 | Co-occurrence window in session sequences |
-| `embed.sppmi_k` | 5 | PMI shift is log(k) |
-| `embed.behavior_dim` / `content_dim` | 32 / 32 | SVD dimensions |
-| `embed.alpha` | 0.5 | Fusion weight of the behavior block |
+| `embed.behavior_method` | sgns | `sgns` (gensim skip-gram, negative sampling) or `sppmi` |
+| `embed.cooc_window` | 5 | Window in session sequences (both methods) |
+| `embed.sppmi_shift_k` | 1 | PMI shift is log(k) for the `sppmi` alternative; 1 = no shift |
+| `embed.behavior_dim` / `content_dim` | 32 / 32 | Vector dimensions |
+| `embed.alpha` | 0.65 | Fusion weight of the behavior block |
+| `embed.impute_k` | 10 | Tagged behavioral neighbors an untagged artist borrows content from; 0 disables |
 | `embed.sgns_epochs` / `sgns_negative` | 50 / 5 | gensim settings |
 | `embed.sanity_top_artists` / `sanity_neighbors` | 20 / 8 | Neighbor table size |
 | `project.max_map_artists` | 600 | Cap on map artists, by plays |
 | `project.tsne_max_perplexity` | 30 | perplexity = min(this, (n - 1) / 3) |
-| `project.min_cluster_size` | 8 | HDBSCAN |
+| `project.min_cluster_size` / `min_samples` | 12 / 1 | HDBSCAN, chosen from the grid |
+| `project.grid_min_cluster_sizes` / `grid_min_samples` | [5, 8, 12] / [1, 2, 3] | Grid written to `out/cluster_grid.json` on every build |
+| `project.attach_k` | 5 | Nearest core artists that vote a non-core artist into a cluster |
 | `project.cluster_label_tags` | 3 | Tags per cluster label |
 | `eras.min_window_listens` | 60 | Smaller months merge into the next |
 | `eras.max_eras` | 12 | Upper bound on eras |
 | `eras.min_era_windows` | 2 | Minimum windows per era |
 | `eras.svd_dim` | 8 | Dimensions fed to PELT |
 | `profile.half_life_days` | 90 | Recency weighting of `recent` |
-| `profile.discovery_days` | 30 | Discovery lookback |
-| `profile.replay_days` | 7 | Replay lookback |
+| `profile.discovery_lookback_days` | 30 | Discovery lookback, and its burn-in at the start of the history |
+| `profile.replay_lookback_days` | 7 | Replay lookback, and its burn-in |
+| `profile.min_eligible_listens` | 150 | Below this, discovery or replay is null for a profile |
 | `profile.long_session_min_tracks` | 10 | Long-session threshold |
 | `profile.night_start_hour` / `night_end_hour` | 22 / 4 | Night, local time |
-| `profile.low_confidence_listens` | 150 | Below this an era is flagged |
+| `profile.low_confidence_listens` | 150 | Below this a window or era is flagged |
 | `export.float_decimals` | 4 | Rounding in the JSON |
-| `export.max_bytes` | 300000 | Above this, `artist_plays` is trimmed to map artists |
+| `export.max_bytes` | 300000 | Above this, `eras[].artist_plays` is dropped |
 | `preview.docs_dir` | ../../../docs/listening-l1 | Where preview PNGs are copied (outside the repo); empty disables |
 | `preview.*` | site palette | Colors and label count of the PNGs |
 
