@@ -9,6 +9,7 @@ import "./ls";
 import "./open";
 import "./whoami";
 import "./uses";
+import "./listening";
 import "./chess";
 import "./goto";
 import "./roll";
