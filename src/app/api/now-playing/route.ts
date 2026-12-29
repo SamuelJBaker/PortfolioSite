@@ -1,102 +1,111 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
-type ListenBrainzListen = {
-  listened_at?: number;
-  track_metadata?: {
-    track_name?: string;
-    artist_name?: string;
-    release_name?: string;
-    additional_info?: { origin_url?: string };
-    mbid_mapping?: {
-      recording_mbid?: string;
-      release_mbid?: string;
-      release_group_mbid?: string;
-      caa_id?: number;
-      caa_release_mbid?: string;
-    };
-  };
+type SpotifyTrack = {
+  type?: string;
+  name?: string;
+  artists?: { name?: string }[];
+  album?: { name?: string; images?: { url?: string; width?: number | null }[] };
+  external_urls?: { spotify?: string };
 };
 
-type ListenBrainzResponse = {
-  payload?: { listens?: ListenBrainzListen[] };
-};
+type SpotifyCurrentlyPlaying = { is_playing?: boolean; item?: SpotifyTrack | null };
+type SpotifyRecentlyPlayed = { items?: { track?: SpotifyTrack; played_at?: string }[] };
+type SpotifyToken = { access_token?: string; expires_in?: number };
+
+type Secrets = { clientId?: string; clientSecret?: string; refreshToken?: string };
 
 interface CloudflareEnv {
-  LISTENBRAINZ_USER?: string;
+  SPOTIFY_CLIENT_ID?: string;
+  SPOTIFY_CLIENT_SECRET?: string;
+  SPOTIFY_REFRESH_TOKEN?: string;
 }
 
-const API_ROOT = "https://api.listenbrainz.org/1/user";
+const API_ROOT = "https://api.spotify.com/v1/me/player";
 const USER_AGENT = "samueljbaker.dev/1.0 (+https://samueljbaker.dev)";
 
-// Upstream budget per ListenBrainz call; the client polls every 15 s.
+// Upstream budget per Spotify call; the client polls every 15 s.
 const UPSTREAM_TIMEOUT_MS = 4_000;
 
-async function readUser(): Promise<string | undefined> {
+// Access tokens last an hour; reuse one per isolate instead of refreshing per request.
+let cachedToken: { value: string; expiresAt: number } | undefined;
+
+class UpstreamError extends Error {
+  constructor(readonly status: number) {
+    super(`Spotify HTTP ${status}`);
+  }
+}
+
+async function readSecrets(): Promise<Secrets> {
+  // Dev fallback only: .env* under next dev.
+  let env = process.env as CloudflareEnv;
   try {
     const ctx = await getCloudflareContext({ async: true });
-    const env = ctx.env as unknown as CloudflareEnv;
-    if (env.LISTENBRAINZ_USER) return env.LISTENBRAINZ_USER;
+    const cfEnv = ctx.env as unknown as CloudflareEnv;
+    if (cfEnv.SPOTIFY_REFRESH_TOKEN) env = cfEnv;
   } catch {
-    // No Cloudflare context (plain next start); fall through to process.env.
+    // No Cloudflare context (plain next start); keep process.env.
   }
-  // Dev fallback only: .env* under next dev.
-  return process.env.LISTENBRAINZ_USER;
+  return {
+    clientId: env.SPOTIFY_CLIENT_ID,
+    clientSecret: env.SPOTIFY_CLIENT_SECRET,
+    refreshToken: env.SPOTIFY_REFRESH_TOKEN,
+  };
 }
 
-// Returns the first listen (if any) on success, or the upstream status on a non-OK response.
-async function fetchFirstListen(
-  user: string,
-  path: string
-): Promise<{ ok: true; listen?: ListenBrainzListen } | { ok: false; status: number }> {
-  const res = await fetch(`${API_ROOT}/${encodeURIComponent(user)}/${path}`, {
+async function getAccessToken(secrets: Required<Secrets>): Promise<string> {
+  if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.value;
+
+  const res = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
     cache: "no-store",
-    headers: { "User-Agent": USER_AGENT },
+    headers: {
+      Authorization: `Basic ${btoa(`${secrets.clientId}:${secrets.clientSecret}`)}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "User-Agent": USER_AGENT,
+    },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: secrets.refreshToken,
+    }),
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
-  if (!res.ok) return { ok: false, status: res.status };
-  const json = (await res.json()) as ListenBrainzResponse;
-  return { ok: true, listen: json?.payload?.listens?.[0] };
+  if (!res.ok) throw new UpstreamError(res.status);
+
+  const json = (await res.json()) as SpotifyToken;
+  if (!json.access_token) throw new UpstreamError(res.status);
+  cachedToken = {
+    value: json.access_token,
+    // Refresh a minute early so a token never expires mid-request.
+    expiresAt: Date.now() + ((json.expires_in ?? 3600) - 60) * 1000,
+  };
+  return cachedToken.value;
 }
 
-type ListenMeta = NonNullable<ListenBrainzListen["track_metadata"]>;
-
-// Art for listens ListenBrainz gave no caa_id for. At most one extra request;
-// any failure just means no image.
-async function resolveFallbackArt(meta: ListenMeta): Promise<string | undefined> {
-  const init = {
-    cache: "no-store" as const,
-    headers: { "User-Agent": USER_AGENT },
+// Returns the parsed body, or undefined for 204 (nothing to report).
+async function spotifyGet<T>(path: string, token: string): Promise<T | undefined> {
+  const res = await fetch(`${API_ROOT}/${path}`, {
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${token}`, "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-  };
-  try {
-    const originUrl = meta.additional_info?.origin_url;
-    if (originUrl?.startsWith("https://open.spotify.com/")) {
-      const res = await fetch(
-        `https://open.spotify.com/oembed?url=${encodeURIComponent(originUrl)}`,
-        init
-      );
-      if (!res.ok) return undefined;
-      const json = (await res.json()) as { thumbnail_url?: string };
-      return json.thumbnail_url?.startsWith("https://") ? json.thumbnail_url : undefined;
-    }
-
-    const mapping = meta.mbid_mapping;
-    const artUrl = mapping?.release_group_mbid
-      ? `https://coverartarchive.org/release-group/${mapping.release_group_mbid}/front-250`
-      : mapping?.release_mbid
-        ? `https://coverartarchive.org/release/${mapping.release_mbid}/front-250`
-        : undefined;
-    if (!artUrl) return undefined;
-    // The archive redirects (307) to the image when art exists and 404s otherwise.
-    const res = await fetch(artUrl, { ...init, method: "HEAD", redirect: "manual" });
-    return res.status >= 300 && res.status < 400 ? artUrl : undefined;
-  } catch {
-    return undefined;
+  });
+  if (res.status === 204) return undefined;
+  if (!res.ok) {
+    // A rejected token should not be reused by the next request.
+    if (res.status === 401) cachedToken = undefined;
+    throw new UpstreamError(res.status);
   }
+  return (await res.json()) as T;
+}
+
+// Album images come widest first; take the smallest that still covers the card.
+function pickImage(track: SpotifyTrack): string | undefined {
+  const images = track.album?.images ?? [];
+  const fit = [...images].reverse().find((image) => (image.width ?? 0) >= 250);
+  return (fit ?? images[0])?.url;
 }
 
 export async function GET() {
-  const user = await readUser();
+  const { clientId, clientSecret, refreshToken } = await readSecrets();
 
   const cacheHeaders = {
     // Cloudflare cache (s-maxage) for 5s, allow serving stale while revalidating for 30s
@@ -105,65 +114,56 @@ export async function GET() {
   // Failures must not be cached at the edge (F38).
   const errorHeaders = { "Cache-Control": "no-store" };
 
-  if (!user) {
+  if (!clientId || !clientSecret || !refreshToken) {
     return Response.json(
-      { ok: false, error: "Missing LISTENBRAINZ_USER." },
+      {
+        ok: false,
+        error: "Missing SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET or SPOTIFY_REFRESH_TOKEN.",
+      },
       { status: 500, headers: errorHeaders }
     );
   }
 
   try {
-    let isPlaying = true;
-    let result = await fetchFirstListen(user, "playing-now");
-    if (result.ok && !result.listen) {
-      isPlaying = false;
-      result = await fetchFirstListen(user, "listens?count=1");
+    const token = await getAccessToken({ clientId, clientSecret, refreshToken });
+
+    // A paused track still comes back here with is_playing false; podcasts and
+    // ads have no track item and fall through to the last played track.
+    const current = await spotifyGet<SpotifyCurrentlyPlaying>("currently-playing", token);
+    let track = current?.item?.type === "track" ? current.item : undefined;
+    const isPlaying = !!track && current?.is_playing === true;
+    let playedAtUts: number | undefined;
+
+    if (!track) {
+      const recent = await spotifyGet<SpotifyRecentlyPlayed>("recently-played?limit=1", token);
+      const last = recent?.items?.[0];
+      track = last?.track;
+      const playedAtMs = last?.played_at ? Date.parse(last.played_at) : NaN;
+      playedAtUts = Number.isNaN(playedAtMs) ? undefined : Math.floor(playedAtMs / 1000);
     }
 
-    if (!result.ok) {
-      return Response.json(
-        { ok: false, error: `ListenBrainz HTTP ${result.status}` },
-        { status: 502, headers: errorHeaders }
-      );
-    }
-
-    const listen = result.listen;
-    const meta = listen?.track_metadata;
-    if (!meta?.track_name) {
+    if (!track?.name) {
       return Response.json(
         { ok: true, isPlaying: false },
         { status: 200, headers: cacheHeaders }
       );
     }
 
-    const mapping = meta.mbid_mapping;
-    const trackUrl =
-      meta.additional_info?.origin_url ||
-      (mapping?.recording_mbid
-        ? `https://musicbrainz.org/recording/${mapping.recording_mbid}`
-        : `https://listenbrainz.org/user/${encodeURIComponent(user)}/`);
-    const imageUrl =
-      mapping?.caa_release_mbid && mapping.caa_id
-        ? `https://coverartarchive.org/release/${mapping.caa_release_mbid}/${mapping.caa_id}-250.jpg`
-        : await resolveFallbackArt(meta);
-
     return Response.json(
       {
         ok: true,
         isPlaying,
-        title: meta.track_name,
-        artist: meta.artist_name ?? "",
-        album: meta.release_name ?? "",
-        trackUrl,
-        imageUrl,
-        playedAtUts: isPlaying ? undefined : listen?.listened_at,
+        title: track.name,
+        artist: (track.artists ?? []).map((artist) => artist.name).filter(Boolean).join(", "),
+        album: track.album?.name ?? "",
+        trackUrl: track.external_urls?.spotify ?? "",
+        imageUrl: pickImage(track),
+        playedAtUts,
       },
       { status: 200, headers: cacheHeaders }
     );
-  } catch {
-    return Response.json(
-      { ok: false, error: "Failed to reach ListenBrainz." },
-      { status: 502, headers: errorHeaders }
-    );
+  } catch (err) {
+    const error = err instanceof UpstreamError ? err.message : "Failed to reach Spotify.";
+    return Response.json({ ok: false, error }, { status: 502, headers: errorHeaders });
   }
 }

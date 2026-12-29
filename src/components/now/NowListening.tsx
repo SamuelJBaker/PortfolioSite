@@ -5,7 +5,7 @@ import { classNames } from "../../lib/classNames";
 import { ExternalLinkIcon } from "../icons";
 import { NowCard } from "./NowCard";
 
-const NOW_LISTENING_FALLBACK = "ListenBrainz now playing unavailable.";
+const NOW_LISTENING_FALLBACK = "Spotify now playing unavailable.";
 
 export function NowListening() {
   const [state, setState] = React.useState<{
@@ -73,7 +73,7 @@ export function NowListening() {
   return (
     <NowCard
       title="What I am listening to"
-      footer={<p className="mt-3 text-xs text-neutral-500">Powered by ListenBrainz.</p>}
+      footer={<p className="mt-3 text-xs text-neutral-500">Powered by Spotify.</p>}
     >
       <div className="mt-2 flex items-start gap-3 text-sm text-body">
         <div className="h-12 w-12 overflow-hidden rounded-xl border border-line bg-neutral-950/40">
@@ -106,7 +106,7 @@ export function NowListening() {
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 text-accent/90 hover:text-accent"
-                title="Open track"
+                title="Open in Spotify"
               >
                 <span className="truncate">{state.text}</span>
                 <ExternalLinkIcon className="h-4 w-4" />

@@ -13,8 +13,10 @@ Tailwind CSS 4, on Cloudflare Workers via OpenNext. Analytics in D1 and KV.
 Push to `main`; Cloudflare builds and deploys automatically.
 
 ## Secrets
-`LISTENBRAINZ_USER` as a Worker secret or var, or in `.dev.vars` locally
-(see `.dev.vars.example`). Bindings: `ANALYTICS_DB` (D1), `ANALYTICS_KV` (KV).
+`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN` as Worker
+secrets, or in `.dev.vars` locally (see `.dev.vars.example`). The refresh token
+expires after 180 days; rerun `node scripts/spotify-auth.mjs` to renew it.
+Bindings: `ANALYTICS_DB` (D1), `ANALYTICS_KV` (KV).
 
 ## Admin auth
 `/admin` and `/api/admin` sit behind Cloudflare Access (team domain and

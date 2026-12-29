@@ -1,2 +1,5 @@
 # Copy to .dev.vars for local development. Never commit .dev.vars.
-LISTENBRAINZ_USER=
+SPOTIFY_CLIENT_ID=
+SPOTIFY_CLIENT_SECRET=
+# Written by: node scripts/spotify-auth.mjs (expires after 180 days)
+SPOTIFY_REFRESH_TOKEN=
