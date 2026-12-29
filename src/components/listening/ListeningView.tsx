@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { count, dayLabel } from "../../lib/listening/format";
+import { count, dayLabel, monthLabel } from "../../lib/listening/format";
 import type { Taste } from "../../lib/listening/types";
+import { PolarChart } from "./PolarChart";
 import { ClusterLegend, TasteMap } from "./TasteMap";
 
 /** Card treatment shared by every block on the page (same as the Now cards). */
@@ -33,6 +34,7 @@ export function Panel({
 export function ListeningView({ taste }: { taste: Taste }) {
   const { meta } = taste;
   const [isolate, setIsolate] = React.useState<number | null>(null);
+  const latest = taste.windows[taste.windows.length - 1];
 
   return (
     <>
@@ -46,7 +48,14 @@ export function ListeningView({ taste }: { taste: Taste }) {
           <TasteMap artists={taste.artists} clusters={taste.clusters} window={null} isolate={isolate} />
         </Panel>
         <Panel title="Listening profile" className="lg:col-span-2">
-          <div className="mt-4 aspect-square w-full" />
+          <PolarChart
+            axes={taste.axes}
+            values={latest.values}
+            median={taste.profiles.window_median.values}
+            recent={taste.profiles.recent.values}
+            halfLifeDays={taste.profiles.recent.half_life_days}
+            caption={monthLabel(latest.id)}
+          />
         </Panel>
       </div>
 
