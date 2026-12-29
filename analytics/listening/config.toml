@@ -68,7 +68,15 @@ sanity_neighbors = 8
 [project]
 max_map_artists = 600
 tsne_max_perplexity = 30
-min_cluster_size = 8
+# HDBSCAN on the fused vectors. Chosen from the grid in out/cluster_grid.json
+# (5 to 8 clusters, fewest noise points); see the L1.1 review.
+min_cluster_size = 12
+min_samples = 1
+# Grid reported on every build, for retuning.
+grid_min_cluster_sizes = [5, 8, 12]
+grid_min_samples = [1, 2, 3]
+# Noise artists join a cluster by vote of this many nearest core artists.
+attach_k = 5
 cluster_label_tags = 3
 
 [eras]

@@ -1,8 +1,10 @@
 {
   "artists": [
     {
-      "cluster": -1,
+      "affinity": 0.9306,
+      "cluster": 0,
       "content_source": "imputed",
+      "core": false,
       "first_listen": 1767449423,
       "id": "mbid-rock-00",
       "last_listen": 1777174867,
@@ -13,8 +15,10 @@
       "y": -0.0018
     },
     {
-      "cluster": -1,
+      "affinity": 0.9318,
+      "cluster": 0,
       "content_source": "imputed",
+      "core": false,
       "first_listen": 1767844800,
       "id": "mbid-jazz-00",
       "last_listen": 1777174446,
@@ -25,8 +29,10 @@
       "y": -0.2646
     },
     {
-      "cluster": -1,
+      "affinity": 0.8352,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1767845279,
       "id": "mbid-jazz-02",
       "last_listen": 1777174667,
@@ -41,8 +47,10 @@
       "y": 0.6215
     },
     {
-      "cluster": -1,
+      "affinity": 0.8307,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1767449015,
       "id": "mbid-rock-02",
       "last_listen": 1775223478,
@@ -57,8 +65,10 @@
       "y": -0.7753
     },
     {
-      "cluster": -1,
+      "affinity": 0.9245,
+      "cluster": 0,
       "content_source": "imputed",
+      "core": false,
       "first_listen": 1767326400,
       "id": "mbid-pop-00",
       "last_listen": 1775740259,
@@ -69,8 +79,10 @@
       "y": 0.0798
     },
     {
-      "cluster": -1,
+      "affinity": 0.9368,
+      "cluster": 0,
       "content_source": "imputed",
+      "core": false,
       "first_listen": 1767276000,
       "id": "mbid-folk-00",
       "last_listen": 1776950131,
@@ -81,8 +93,10 @@
       "y": -0.1823
     },
     {
-      "cluster": -1,
+      "affinity": 0.8369,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1767448800,
       "id": "mbid-rock-01",
       "last_listen": 1775223897,
@@ -97,8 +111,10 @@
       "y": -0.9401
     },
     {
-      "cluster": -1,
+      "affinity": 0.8312,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1770301062,
       "id": "mbid-jazz-01",
       "last_listen": 1777173813,
@@ -113,8 +129,10 @@
       "y": 0.421
     },
     {
-      "cluster": -1,
+      "affinity": 0.8299,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1767327006,
       "id": "mbid-pop-02",
       "last_listen": 1775740068,
@@ -129,8 +147,10 @@
       "y": -0.3589
     },
     {
-      "cluster": -1,
+      "affinity": 0.8369,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1767276201,
       "id": "mbid-folk-02",
       "last_listen": 1776949751,
@@ -145,8 +165,10 @@
       "y": 0.8456
     },
     {
-      "cluster": -1,
+      "affinity": 0.8301,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1767326610,
       "id": "mbid-pop-01",
       "last_listen": 1773459449,
@@ -161,8 +183,10 @@
       "y": -0.5869
     },
     {
-      "cluster": -1,
+      "affinity": 0.8378,
+      "cluster": 0,
       "content_source": "tags",
+      "core": false,
       "first_listen": 1767276396,
       "id": "mbid-folk-01",
       "last_listen": 1776949200,
@@ -177,8 +201,10 @@
       "y": 0.9401
     },
     {
-      "cluster": -1,
+      "affinity": 0.9287,
+      "cluster": 0,
       "content_source": "imputed",
+      "core": false,
       "first_listen": 1777175067,
       "id": "name:mystery-act",
       "last_listen": 1777175467,
@@ -231,7 +257,21 @@
       "label": "Night share"
     }
   ],
-  "clusters": [],
+  "clusters": [
+    {
+      "core_size": 0,
+      "cx": -0.0097,
+      "cy": -0.006,
+      "id": 0,
+      "label": "folk / jazz / pop",
+      "size": 13,
+      "top_tags": [
+        "folk",
+        "jazz",
+        "pop"
+      ]
+    }
+  ],
   "drift": {
     "windows": [
       {
@@ -389,7 +429,7 @@
   ],
   "meta": {
     "behavior_method": "sgns",
-    "config_hash": "b90b6a2acc4d54c659a60bdfbd0eb4b306d5ca558c89c9ba72e76b77a233188d",
+    "config_hash": "6ef31101163d076eb1b0260b82e628a9c2a710aa5df3073734ebc618b2422ef5",
     "coverage": {
       "artists": 13,
       "map_artists": 13,

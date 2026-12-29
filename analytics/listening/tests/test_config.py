@@ -13,7 +13,8 @@ def test_defaults_match_the_spec():
     assert cfg.embed.behavior_method == "sgns" and cfg.embed.sppmi_shift_k == 1
     assert cfg.embed.impute_k == 10
     assert cfg.project.max_map_artists == 600
-    assert cfg.project.min_cluster_size == 8
+    assert (cfg.project.min_cluster_size, cfg.project.min_samples) == (12, 1)
+    assert cfg.project.attach_k == 5
     assert cfg.eras.min_window_listens == 60
     assert cfg.eras.max_eras == 12
     assert cfg.profile.half_life_days == 90
