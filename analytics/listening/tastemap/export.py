@@ -182,6 +182,7 @@ def build_document(
             "sources": _sources(data.listens),
             "timezone": cfg.timezone,
             "behavior_method": emb.behavior_method,
+            "alpha": float(cfg.embed.alpha),
             "era_method": era_result["method"],
             "coverage": {
                 "artists": coverage["artists"],

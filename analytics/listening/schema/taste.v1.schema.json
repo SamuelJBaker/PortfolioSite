@@ -12,7 +12,8 @@
       "additionalProperties": false,
       "required": [
         "schema_version", "seed", "config_hash", "listen_count", "first_listen",
-        "last_listen", "sources", "coverage", "timezone", "behavior_method", "era_method"
+        "last_listen", "sources", "coverage", "timezone", "behavior_method", "alpha",
+        "era_method"
       ],
       "properties": {
         "schema_version": { "const": 1 },
@@ -28,6 +29,7 @@
         },
         "timezone": { "type": "string" },
         "behavior_method": { "enum": ["sppmi", "sgns"] },
+        "alpha": { "type": "number", "minimum": 0, "maximum": 1 },
         "era_method": { "enum": ["pelt", "calendar_year"] },
         "coverage": {
           "type": "object",
