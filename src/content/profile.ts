@@ -1,3 +1,5 @@
+import { assetUrl } from "../lib/assets";
+
 export type Profile = {
   name: string;
   /** Hero eyebrow. */
@@ -8,6 +10,7 @@ export type Profile = {
   github: string;
   linkedin: string;
   siteUrl: string;
+  /** Absolute URL of the resume PDF in the assets bucket; replace the object at /admin/assets to update it. */
   resumePath: string;
 };
 
@@ -22,7 +25,7 @@ export const profile: Profile = {
   github: "https://github.com/samueljbaker",
   linkedin: "https://www.linkedin.com/in/samuel-j-baker-iv/",
   siteUrl: "https://samueljbaker.dev",
-  resumePath: "/Samuel_Baker_Resume.pdf",
+  resumePath: assetUrl("resume/samuel_baker_resume.pdf"),
 };
 
 /** mailto link with the subject "Portfolio <en dash> {name}". */
