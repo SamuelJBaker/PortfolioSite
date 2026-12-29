@@ -3,6 +3,7 @@
 import * as React from "react";
 import { count, dayLabel } from "../../lib/listening/format";
 import type { Taste } from "../../lib/listening/types";
+import { ClusterLegend, TasteMap } from "./TasteMap";
 
 /** Card treatment shared by every block on the page (same as the Now cards). */
 export function Panel({
@@ -31,6 +32,7 @@ export function Panel({
 
 export function ListeningView({ taste }: { taste: Taste }) {
   const { meta } = taste;
+  const [isolate, setIsolate] = React.useState<number | null>(null);
 
   return (
     <>
@@ -41,7 +43,7 @@ export function ListeningView({ taste }: { taste: Taste }) {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-5">
         <Panel title="Taste map" className="lg:col-span-3">
-          <div className="mt-4 aspect-square w-full" />
+          <TasteMap artists={taste.artists} clusters={taste.clusters} window={null} isolate={isolate} />
         </Panel>
         <Panel title="Listening profile" className="lg:col-span-2">
           <div className="mt-4 aspect-square w-full" />
@@ -57,7 +59,7 @@ export function ListeningView({ taste }: { taste: Taste }) {
           <div className="mt-4 h-32" />
         </Panel>
         <Panel title="Clusters">
-          <div className="mt-4 h-32" />
+          <ClusterLegend clusters={taste.clusters} isolate={isolate} onIsolate={setIsolate} />
         </Panel>
       </div>
 
