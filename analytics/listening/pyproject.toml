@@ -12,10 +12,8 @@ dependencies = [
     "matplotlib==3.11.2",
     "jsonschema==4.26.0",
     "httpx==0.29.0",
+    "gensim==4.4.0",
 ]
-
-[project.optional-dependencies]
-sgns = ["gensim==4.4.0"]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.8"]

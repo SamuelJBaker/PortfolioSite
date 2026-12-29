@@ -80,7 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--behavior",
         choices=("sppmi", "sgns"),
         default=None,
-        help="override embed.behavior_method (sgns needs the 'sgns' extra)",
+        help="override embed.behavior_method for a comparison run",
     )
     return parser
 

@@ -88,10 +88,7 @@ def test_two_builds_are_byte_identical(tmp_path):
     assert hashlib.sha256((cfg.out_dir / "taste.v1.json").read_bytes()).hexdigest() == hashes[0]
 
 
-def test_seed_is_recorded_and_profiles_do_not_depend_on_it(tmp_path):
-    # With init="pca" and no subsampling, scikit-learn's t-SNE draws nothing
-    # from the seed on data this size, so the map may not move either; the
-    # seed is still passed to every stochastic stage and recorded.
+def test_seed_is_recorded_and_only_moves_what_depends_on_it(tmp_path):
     cfg = make_project(tmp_path / "a")
     pipeline.build(cfg)
     first = json.loads((cfg.out_dir / "taste.v1.json").read_bytes())
@@ -100,7 +97,15 @@ def test_seed_is_recorded_and_profiles_do_not_depend_on_it(tmp_path):
     pipeline.build(other)
     second = json.loads((other.out_dir / "taste.v1.json").read_bytes())
     assert second["meta"]["seed"] == first["meta"]["seed"] + 1
-    assert first["profiles"] == second["profiles"] and first["eras"] == second["eras"]
+    # SGNS vectors are seeded, so the map and eclecticism move...
+    assert [a["x"] for a in first["artists"]] != [a["x"] for a in second["artists"]]
+    # ...while every axis that does not use vectors stays put.
+    for key in profile.AXIS_KEYS:
+        if key != "eclecticism":
+            assert (
+                first["profiles"]["all_time"]["values"][key]
+                == second["profiles"]["all_time"]["values"][key]
+            )
 
 
 def test_oversized_export_trims_artist_plays_to_the_map(synthetic_cfg):
@@ -116,10 +121,11 @@ def test_oversized_export_trims_artist_plays_to_the_map(synthetic_cfg):
 
 
 def test_comparison_run_does_not_overwrite_the_artifact(synthetic_cfg):
-    pytest.importorskip("gensim")
+    assert synthetic_cfg.embed.behavior_method == "sgns"
     pipeline.build(synthetic_cfg)
     path = synthetic_cfg.out_dir / "taste.v1.json"
     before = path.read_bytes()
-    results = pipeline.build(synthetic_cfg, "sgns")
+    results = pipeline.build(synthetic_cfg, "sppmi")
     assert "export" not in results and path.read_bytes() == before
-    assert (synthetic_cfg.out_dir / "neighbors.sgns.md").exists()
+    assert (synthetic_cfg.out_dir / "neighbors.sppmi.md").exists()
+    assert (synthetic_cfg.out_dir / "profiles_report.sppmi.json").exists()
