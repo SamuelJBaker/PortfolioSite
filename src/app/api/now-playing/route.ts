@@ -9,6 +9,8 @@ type ListenBrainzListen = {
     additional_info?: { origin_url?: string };
     mbid_mapping?: {
       recording_mbid?: string;
+      release_mbid?: string;
+      release_group_mbid?: string;
       caa_id?: number;
       caa_release_mbid?: string;
     };
@@ -54,6 +56,43 @@ async function fetchFirstListen(
   if (!res.ok) return { ok: false, status: res.status };
   const json = (await res.json()) as ListenBrainzResponse;
   return { ok: true, listen: json?.payload?.listens?.[0] };
+}
+
+type ListenMeta = NonNullable<ListenBrainzListen["track_metadata"]>;
+
+// Art for listens ListenBrainz gave no caa_id for. At most one extra request;
+// any failure just means no image.
+async function resolveFallbackArt(meta: ListenMeta): Promise<string | undefined> {
+  const init = {
+    cache: "no-store" as const,
+    headers: { "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  };
+  try {
+    const originUrl = meta.additional_info?.origin_url;
+    if (originUrl?.startsWith("https://open.spotify.com/")) {
+      const res = await fetch(
+        `https://open.spotify.com/oembed?url=${encodeURIComponent(originUrl)}`,
+        init
+      );
+      if (!res.ok) return undefined;
+      const json = (await res.json()) as { thumbnail_url?: string };
+      return json.thumbnail_url?.startsWith("https://") ? json.thumbnail_url : undefined;
+    }
+
+    const mapping = meta.mbid_mapping;
+    const artUrl = mapping?.release_group_mbid
+      ? `https://coverartarchive.org/release-group/${mapping.release_group_mbid}/front-250`
+      : mapping?.release_mbid
+        ? `https://coverartarchive.org/release/${mapping.release_mbid}/front-250`
+        : undefined;
+    if (!artUrl) return undefined;
+    // The archive redirects (307) to the image when art exists and 404s otherwise.
+    const res = await fetch(artUrl, { ...init, method: "HEAD", redirect: "manual" });
+    return res.status >= 300 && res.status < 400 ? artUrl : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function GET() {
@@ -106,7 +145,7 @@ export async function GET() {
     const imageUrl =
       mapping?.caa_release_mbid && mapping.caa_id
         ? `https://coverartarchive.org/release/${mapping.caa_release_mbid}/${mapping.caa_id}-250.jpg`
-        : undefined;
+        : await resolveFallbackArt(meta);
 
     return Response.json(
       {
