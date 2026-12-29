@@ -55,7 +55,7 @@ sppmi_shift_k = 1
 behavior_dim = 32
 content_dim = 32
 # Fusion weight: z = concat(sqrt(alpha) * behavior, sqrt(1 - alpha) * content).
-alpha = 0.65
+alpha = 0.8
 # Untagged artists borrow a content vector from this many behavioral
 # neighbors that do have tags. 0 disables imputation.
 impute_k = 10
@@ -68,9 +68,11 @@ sanity_neighbors = 8
 [project]
 max_map_artists = 600
 tsne_max_perplexity = 30
-# HDBSCAN on the fused vectors. Chosen from the grid in out/cluster_grid.json
-# (5 to 8 clusters, fewest noise points); see the L1.1 review.
-min_cluster_size = 12
+# HDBSCAN on the fused vectors. Chosen from the grid in out/cluster_grid.json:
+# among settings with 5 to 8 clusters the one with the most clusters (then
+# fewest noise, larger min_cluster_size, smaller min_samples), skipping any
+# whose clusters share a tag label.
+min_cluster_size = 8
 min_samples = 1
 # Grid reported on every build, for retuning.
 grid_min_cluster_sizes = [5, 8, 12]
@@ -108,7 +110,7 @@ max_bytes = 300000
 label_top_artists = 40
 # Where the PNGs are copied for review, relative to this file. Development
 # docs live outside the repo, next to it. Empty string: no copy.
-docs_dir = "../../../docs/listening-l1"
+docs_dir = "../../../docs/listening-l2"
 background = "#0a0a0d"
 text = "#d4d4d4"
 muted = "#a3a3a3"

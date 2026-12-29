@@ -125,6 +125,9 @@ def test_build_eras_end_to_end():
     assert info[3]["start"] == "2026-04-01" and info[3]["end"] == "2026-04-30"
     assert info[3]["n_listens"] == 10 and info[3]["artist_plays"] == {"popper": 10}
     assert info[3]["top_tags"] == ["pop"]
+    # Listens run from the 1st to the 10th of each month: January is whole at
+    # its start (first listen on its first day); June stops short of its end.
+    assert [w["partial"] for w in info] == [False] * 5 + [True]
     # An era's plays are the sum of its windows'.
     assert (
         sum(w["artist_plays"].get("rocker", 0) for w in info[:3]) == first["artist_plays"]["rocker"]
@@ -152,3 +155,15 @@ def test_artist_distribution_is_play_share():
     dist = eras.artist_distribution([0, 1, 2, 3], ["a", "a", "a", "b"])
     assert dist == {"a": 0.75, "b": 0.25}
     assert eras.artist_distribution([], []) == {}
+
+
+def test_partial_flags_first_and_last_month():
+    stamps = [ts(2026, 1, 20), ts(2026, 2, 1), ts(2026, 2, 28), ts(2026, 3, 31)]
+    out = eras.build_eras(
+        stamps, ["a"] * 4, {"a": {"rock": 1.0}}, {"a": "A"}, timezone="America/New_York",
+        min_window_listens=1, top_tags_per_artist=10, svd_dim=8, min_era_windows=2, max_eras=12,
+    )  # fmt: skip
+    # January starts before the first listen; March runs to its last day.
+    assert [(w["id"], w["partial"]) for w in out["window_info"]] == [
+        ("2026-01", True), ("2026-02", False), ("2026-03", False),
+    ]  # fmt: skip

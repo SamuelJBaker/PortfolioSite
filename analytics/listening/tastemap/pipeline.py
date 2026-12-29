@@ -92,12 +92,10 @@ def artist_tag_weights(data: Dataset) -> dict[str, dict[str, float]]:
     return {aid: embed.tag_weights(info["tags"]) for aid, info in data.artists.items()}
 
 
-def make_projection(cfg: Config, data: Dataset, emb: embed.Embedding) -> project.Projection:
-    return project.build_projection(
-        emb.ids,
-        emb.fused,
-        data.plays,
-        artist_tag_weights(data),
+def make_projection(
+    cfg: Config, data: Dataset, emb: embed.Embedding, **overrides: Any
+) -> project.Projection:
+    options: dict[str, Any] = dict(
         max_map_artists=cfg.project.max_map_artists,
         max_perplexity=cfg.project.tsne_max_perplexity,
         min_cluster_size=cfg.project.min_cluster_size,
@@ -105,6 +103,10 @@ def make_projection(cfg: Config, data: Dataset, emb: embed.Embedding) -> project
         attach_k=cfg.project.attach_k,
         label_tags=cfg.project.cluster_label_tags,
         seed=cfg.seed,
+    )
+    options.update(overrides)
+    return project.build_projection(
+        emb.ids, emb.fused, data.plays, artist_tag_weights(data), **options
     )
 
 
@@ -164,6 +166,10 @@ def make_profiles(
         "correlation_eras": profile.axis_correlation([e["values"] for e in era_profiles]),
         "correlation_windows": profile.axis_correlation([w["values"] for w in window_profiles]),
         "windows": window_profiles,
+        "window_median": {
+            "n_windows": len(window_profiles),
+            "values": profile.window_median([w["values"] for w in window_profiles]),
+        },
     }
 
 
@@ -241,7 +247,21 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
     grid = project.cluster_grid(
         emb.fused[keep], cfg.project.grid_min_cluster_sizes, cfg.project.grid_min_samples
     )
-    chosen = project.choose_setting(grid)
+
+    def duplicate_labels(row: dict[str, Any]) -> bool:
+        candidate = make_projection(
+            cfg,
+            data,
+            emb,
+            min_cluster_size=row["min_cluster_size"],
+            min_samples=row["min_samples"],
+            xy=proj.xy,
+        )
+        return project.has_duplicate_labels(candidate.clusters)
+
+    chosen = project.choose_setting(grid, duplicate_labels)
+    for row in grid:
+        row["duplicate_labels"] = duplicate_labels(row)
     configured = {
         "min_cluster_size": cfg.project.min_cluster_size,
         "min_samples": cfg.project.min_samples,
@@ -279,6 +299,7 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
         {
             "all_time": profiles["all_time"],
             "recent": profiles["recent"],
+            "window_median": profiles["window_median"],
             "eras": [
                 {"label": era["label"], **prof}
                 for era, prof in zip(era_result["eras"], profiles["eras"], strict=True)

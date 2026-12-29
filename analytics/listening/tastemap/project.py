@@ -100,19 +100,53 @@ def cluster_grid(
     return grid
 
 
-def choose_setting(grid: Sequence[dict[str, int]], low: int = 5, high: int = 8) -> dict[str, Any]:
-    """The setting with `low` to `high` clusters and the fewest noise points;
-    ties go to the larger min_cluster_size, then the smaller min_samples. If
-    none is in range, the one closest to the range (same tie-breaks)."""
+def rank_settings(
+    grid: Sequence[dict[str, int]], low: int = 5, high: int = 8
+) -> list[dict[str, Any]]:
+    """Grid rows, best first: settings with `low` to `high` clusters come
+    first, most clusters first; ties go to the fewest noise points, then the
+    larger min_cluster_size, then the smaller min_samples. Out-of-range
+    settings follow, closest to the range first (same tie-breaks)."""
 
     def distance(row: dict[str, int]) -> int:
         return max(low - row["clusters"], row["clusters"] - high, 0)
 
-    best = min(
+    ranked = sorted(
         grid,
-        key=lambda r: (distance(r), r["noise"], -r["min_cluster_size"], r["min_samples"]),
+        key=lambda r: (
+            distance(r),
+            -r["clusters"] if distance(r) == 0 else 0,
+            r["noise"],
+            -r["min_cluster_size"],
+            r["min_samples"],
+        ),
     )
-    return {**best, "in_range": distance(best) == 0}
+    return [{**row, "in_range": distance(row) == 0} for row in ranked]
+
+
+def has_duplicate_labels(clusters: Sequence[dict[str, Any]]) -> bool:
+    """True if two clusters carry the same tag label (same tags, same order)."""
+    labels = [tuple(cluster["top_tags"]) for cluster in clusters if cluster["top_tags"]]
+    return len(labels) != len(set(labels))
+
+
+def choose_setting(
+    grid: Sequence[dict[str, int]],
+    duplicate_labels: Any = None,
+    low: int = 5,
+    high: int = 8,
+) -> dict[str, Any]:
+    """The first ranked setting whose clusters all have distinct labels.
+
+    duplicate_labels(row) -> bool is asked for each candidate in rank order;
+    None means "never". If every candidate has duplicates, the top-ranked one
+    is returned with duplicate_labels True.
+    """
+    ranked = rank_settings(grid, low, high)
+    for row in ranked:
+        if duplicate_labels is None or not duplicate_labels(row):
+            return {**row, "duplicate_labels": False}
+    return {**ranked[0], "duplicate_labels": True}
 
 
 def attach_noise(
@@ -253,11 +287,15 @@ def build_projection(
     attach_k: int = 5,
     label_tags: int,
     seed: int,
+    xy: np.ndarray | None = None,
 ) -> Projection:
+    """xy: reuse an existing layout (the t-SNE does not depend on the cluster
+    settings, so candidates in the grid can share one)."""
     keep, skipped = select_map_artists(ids, fused, plays, max_map_artists)
     map_ids = [ids[i] for i in keep]
     vectors = fused[keep]
-    xy = run_tsne(vectors, max_perplexity, seed)
+    if xy is None:
+        xy = run_tsne(vectors, max_perplexity, seed)
     raw = run_hdbscan(vectors, min_cluster_size, min_samples)
     cluster, core, affinity = attach_noise(vectors, raw, attach_k)
     artist_tags = [tags_by_artist.get(artist, {}) for artist in map_ids]

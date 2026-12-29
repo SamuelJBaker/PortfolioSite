@@ -239,11 +239,21 @@ def build_eras(
         )
         start = end
 
+    tz = ZoneInfo(timezone)
+
+    def local_date(ts: int) -> str:
+        return datetime.fromtimestamp(ts, UTC).astimezone(tz).strftime("%Y-%m-%d")
+
+    first_day = local_date(min(timestamps)) if timestamps else ""
+    last_day = local_date(max(timestamps)) if timestamps else ""
     window_info = [
         {
             "id": window.months[0],
             "start": window.start,
             "end": window.end,
+            # The calendar span reaches before the first listen or past the
+            # last one, so the window does not cover whole months of history.
+            "partial": window.start < first_day or window.end > last_day,
             "era_id": era_of_window[i],
             **summarize(window.rows),
         }

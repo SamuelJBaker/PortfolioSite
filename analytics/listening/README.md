@@ -6,8 +6,8 @@ for the /listening page. Phase L1 ships the pipeline, the contract, tests, and
 preview PNGs. It ships no site UI and uploads nothing.
 
 Development notes (the plan, verified API notes, and the review of results on
-real data) are kept outside the repo, in `../docs/listening-l1/` next to the
-repo root.
+real data) are kept outside the repo, in `../docs/listening-l1/` and
+`../docs/listening-l2/` next to the repo root.
 
 ## Setup
 
@@ -130,13 +130,13 @@ the real bucket rather than local storage. From the repo root:
 | `embed.cooc_window` | 5 | Window in session sequences (both methods) |
 | `embed.sppmi_shift_k` | 1 | PMI shift is log(k) for the `sppmi` alternative; 1 = no shift |
 | `embed.behavior_dim` / `content_dim` | 32 / 32 | Vector dimensions |
-| `embed.alpha` | 0.65 | Fusion weight of the behavior block |
+| `embed.alpha` | 0.8 | Fusion weight of the behavior block |
 | `embed.impute_k` | 10 | Tagged behavioral neighbors an untagged artist borrows content from; 0 disables |
 | `embed.sgns_epochs` / `sgns_negative` | 50 / 5 | gensim settings |
 | `embed.sanity_top_artists` / `sanity_neighbors` | 20 / 8 | Neighbor table size |
 | `project.max_map_artists` | 600 | Cap on map artists, by plays |
 | `project.tsne_max_perplexity` | 30 | perplexity = min(this, (n - 1) / 3) |
-| `project.min_cluster_size` / `min_samples` | 12 / 1 | HDBSCAN, chosen from the grid |
+| `project.min_cluster_size` / `min_samples` | 8 / 1 | HDBSCAN, chosen from the grid: most clusters within 5 to 8, no duplicate labels |
 | `project.grid_min_cluster_sizes` / `grid_min_samples` | [5, 8, 12] / [1, 2, 3] | Grid written to `out/cluster_grid.json` on every build |
 | `project.attach_k` | 5 | Nearest core artists that vote a non-core artist into a cluster |
 | `project.cluster_label_tags` | 3 | Tags per cluster label |
@@ -145,7 +145,7 @@ the real bucket rather than local storage. From the repo root:
 | `eras.min_era_windows` | 2 | Minimum windows per era |
 | `eras.svd_dim` | 8 | Dimensions fed to PELT |
 | `profile.half_life_days` | 90 | Recency weighting of `recent` |
-| `profile.discovery_lookback_days` | 30 | Discovery lookback, and its burn-in at the start of the history |
+| `profile.discovery_lookback_days` | 30 | Discovery lookback, and its burn-in at the start of the history; artists first heard inside the burn-in never count as discoveries |
 | `profile.replay_lookback_days` | 7 | Replay lookback, and its burn-in |
 | `profile.min_eligible_listens` | 150 | Below this, discovery or replay is null for a profile |
 | `profile.long_session_min_tracks` | 10 | Long-session threshold |
@@ -153,7 +153,7 @@ the real bucket rather than local storage. From the repo root:
 | `profile.low_confidence_listens` | 150 | Below this a window or era is flagged |
 | `export.float_decimals` | 4 | Rounding in the JSON |
 | `export.max_bytes` | 300000 | Above this, `eras[].artist_plays` is dropped |
-| `preview.docs_dir` | ../../../docs/listening-l1 | Where preview PNGs are copied (outside the repo); empty disables |
+| `preview.docs_dir` | ../../../docs/listening-l2 | Where preview PNGs are copied (outside the repo); empty disables |
 | `preview.*` | site palette | Colors and label count of the PNGs |
 
 ## Layout

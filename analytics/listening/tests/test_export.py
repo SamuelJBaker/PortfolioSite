@@ -87,11 +87,18 @@ def test_build_output_matches_the_contract(synthetic_cfg):
                 summed[artist] = summed.get(artist, 0) + plays
         assert era["artist_plays"] == summed  # an era is the sum of its windows
     for axis in doc["axes"]:
-        shown = [w["values"][axis["key"]] for w in doc["windows"]]
-        shown += [doc["profiles"][name]["values"][axis["key"]] for name in ("all_time", "recent")]
+        shown = [w["values"][axis["key"]] for w in doc["windows"]]  # monthly windows only
         assert (axis["display_min"], axis["display_max"]) == profile.display_range(shown)
+        median = doc["profiles"]["window_median"]["values"][axis["key"]]
+        recomputed = profile.window_median(
+            [{k: w["values"][k] for k in profile.AXIS_KEYS} for w in doc["windows"]]
+        )[axis["key"]]
+        assert abs(median - recomputed) <= 1e-4  # exported from unrounded values
+        assert axis["display_min"] <= median <= axis["display_max"]
         known = [v for v in shown if v is not None]
         assert axis["display_min"] <= min(known) and max(known) <= axis["display_max"]
+    assert doc["profiles"]["window_median"]["n_windows"] == len(doc["windows"])
+    assert all(isinstance(w["partial"], bool) for w in doc["windows"])
     assert set(doc["drift"]["windows"][0]) == {"start", "jsd_tags", "jsd_artists"}
     assert [w["start"] for w in doc["drift"]["windows"]] == [w["start"] for w in doc["windows"]]
     assert doc["profiles"]["recent"]["t_ref"] == doc["meta"]["last_listen"]
