@@ -41,7 +41,10 @@ def run_build(cfg: Config, args: argparse.Namespace) -> None:
 
 
 def run_preview(cfg: Config, args: argparse.Namespace) -> None:
-    raise NotImplementedError("preview arrives in step 9")
+    """Draw out/preview/*.png and copy them to docs/listening-l1/."""
+    from tastemap import preview
+
+    preview.run(cfg, docs_dir=cfg.root.parent.parent / "docs" / "listening-l1")
 
 
 def run_all(cfg: Config, args: argparse.Namespace) -> None:
