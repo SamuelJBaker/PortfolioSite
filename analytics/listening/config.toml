@@ -8,7 +8,8 @@ timezone = "America/New_York"
 
 [listenbrainz]
 # Public username. The environment variable LISTENBRAINZ_USER overrides it.
-# The user token for the export API is read from LISTENBRAINZ_TOKEN only.
+# The user token for the export API is read from LISTENBRAINZ_USER_TOKEN
+# (environment, else the repo .dev.vars); it never goes in this file.
 user = "Bobcat908"
 user_agent = "tastemap/0.1 ( https://samueljbaker.dev )"
 # Minimum seconds between requests, per host.

@@ -1,4 +1,186 @@
-"""Merge and dedupe listens across sources into one normalized table.
+"""Merge listens across sources and write the normalized table.
 
-Implemented in step 2.
+Dedupe rule (UNVALIDATED until a real Spotify export arrives): a ListenBrainz
+listen and a Spotify stream are the same play when normalized artist and track
+match and abs(lb.listened_at - spotify_start) <= tolerance, where spotify_start
+is ts - ms_played. The merged row keeps the ListenBrainz identity (timestamp,
+names, MBIDs) and takes the Spotify-only fields.
 """
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import unicodedata
+from collections import defaultdict
+from dataclasses import replace
+from pathlib import Path
+
+from tastemap.models import Listen
+
+SOURCE_MERGED = "listenbrainz+spotify"
+_SPACES = re.compile(r"\s+")
+
+COLUMNS = (
+    "listened_at",
+    "track_name",
+    "artist_name",
+    "release_name",
+    "recording_mbid",
+    "artist_mbids",
+    "source",
+    "ms_played",
+    "skipped",
+    "reason_start",
+    "reason_end",
+    "shuffle",
+)
+
+
+def normalize_name(text: str) -> str:
+    """NFKC, casefold, collapse whitespace. Deliberately conservative."""
+    return _SPACES.sub(" ", unicodedata.normalize("NFKC", text).casefold()).strip()
+
+
+def _key(listen: Listen) -> tuple[str, str]:
+    return (normalize_name(listen.artist_name), normalize_name(listen.track_name))
+
+
+def sort_key(listen: Listen) -> tuple:
+    return (listen.listened_at, listen.artist_name, listen.track_name, listen.source)
+
+
+def merge_listens(
+    listenbrainz: list[Listen], spotify: list[Listen], tolerance_seconds: int
+) -> list[Listen]:
+    """One-to-one matching, closest start times first."""
+    by_key: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for index, listen in enumerate(listenbrainz):
+        by_key[_key(listen)].append(index)
+
+    candidates: list[tuple[int, int, int]] = []  # (gap, spotify index, lb index)
+    for s_index, stream in enumerate(spotify):
+        for l_index in by_key.get(_key(stream), ()):
+            gap = abs(listenbrainz[l_index].listened_at - stream.listened_at)
+            if gap <= tolerance_seconds:
+                candidates.append((gap, s_index, l_index))
+    candidates.sort()
+
+    lb_taken: dict[int, int] = {}
+    sp_taken: set[int] = set()
+    for _gap, s_index, l_index in candidates:
+        if s_index in sp_taken or l_index in lb_taken:
+            continue
+        sp_taken.add(s_index)
+        lb_taken[l_index] = s_index
+
+    merged: list[Listen] = []
+    for l_index, listen in enumerate(listenbrainz):
+        if l_index in lb_taken:
+            stream = spotify[lb_taken[l_index]]
+            listen = replace(
+                listen,
+                source=SOURCE_MERGED,
+                ms_played=stream.ms_played,
+                skipped=stream.skipped,
+                reason_start=stream.reason_start,
+                reason_end=stream.reason_end,
+                shuffle=stream.shuffle,
+            )
+        merged.append(listen)
+    merged.extend(stream for s_index, stream in enumerate(spotify) if s_index not in sp_taken)
+    merged.sort(key=sort_key)
+    return merged
+
+
+# -- normalized table (SQLite) -------------------------------------------------
+
+_SCHEMA = """
+CREATE TABLE listens (
+    listened_at    INTEGER NOT NULL,
+    track_name     TEXT NOT NULL,
+    artist_name    TEXT NOT NULL,
+    release_name   TEXT,
+    recording_mbid TEXT,
+    artist_mbids   TEXT NOT NULL,
+    source         TEXT NOT NULL,
+    ms_played      INTEGER,
+    skipped        INTEGER,
+    reason_start   TEXT,
+    reason_end     TEXT,
+    shuffle        INTEGER
+);
+CREATE INDEX idx_listens_time ON listens (listened_at);
+"""
+
+
+def _to_row(listen: Listen) -> tuple:
+    def flag(value: bool | None) -> int | None:
+        return None if value is None else int(value)
+
+    return (
+        listen.listened_at,
+        listen.track_name,
+        listen.artist_name,
+        listen.release_name,
+        listen.recording_mbid,
+        json.dumps(list(listen.artist_mbids)),
+        listen.source,
+        listen.ms_played,
+        flag(listen.skipped),
+        listen.reason_start,
+        listen.reason_end,
+        flag(listen.shuffle),
+    )
+
+
+def _from_row(row: tuple) -> Listen:
+    def flag(value: int | None) -> bool | None:
+        return None if value is None else bool(value)
+
+    return Listen(
+        listened_at=row[0],
+        track_name=row[1],
+        artist_name=row[2],
+        release_name=row[3],
+        recording_mbid=row[4],
+        artist_mbids=tuple(json.loads(row[5])),
+        source=row[6],
+        ms_played=row[7],
+        skipped=flag(row[8]),
+        reason_start=row[9],
+        reason_end=row[10],
+        shuffle=flag(row[11]),
+    )
+
+
+def write_table(path: Path, listens: list[Listen]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    conn = sqlite3.connect(tmp)
+    try:
+        conn.executescript(_SCHEMA)
+        placeholders = ", ".join("?" for _ in COLUMNS)
+        conn.executemany(
+            f"INSERT INTO listens ({', '.join(COLUMNS)}) VALUES ({placeholders})",
+            [_to_row(listen) for listen in sorted(listens, key=sort_key)],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    tmp.replace(path)
+
+
+def read_table(path: Path) -> list[Listen]:
+    if not path.exists():
+        raise FileNotFoundError(f"{path} is missing; run the fetch stage first")
+    conn = sqlite3.connect(path)
+    try:
+        rows = conn.execute(f"SELECT {', '.join(COLUMNS)} FROM listens").fetchall()
+    finally:
+        conn.close()
+    listens = [_from_row(row) for row in rows]
+    listens.sort(key=sort_key)
+    return listens
