@@ -20,7 +20,7 @@ def features_for(rows, **overrides):
     artist_ids = [row[1] for row in rows]
     sessions = split_sessions([listen.listened_at for listen in listens], 30)
     options = dict(
-        timezone="America/New_York", discovery_days=30, replay_days=7,
+        timezone="America/New_York", discovery_lookback_days=30, replay_lookback_days=7,
         long_session_min_tracks=10, night_start_hour=22, night_end_hour=4,
     )  # fmt: skip
     options.update(overrides)
@@ -164,8 +164,10 @@ def test_weighted_shares_and_recency_weights():
     assert weights.tolist() == pytest.approx([0.25, 0.5, 1.0])
     out = profile.compute_profile(f, range(3), weights, {})
     assert out["weight"] == pytest.approx(1.75)
-    # discovery flags: [True, True, False] -> (0.25 + 0.5) / 1.75
-    assert out["values"]["discovery"] == pytest.approx(0.75 / 1.75)
+    # discovery flags: [True, True, False]; the first listen is inside the
+    # 30-day burn-in and drops out of both sides -> 0.5 / (0.5 + 1.0)
+    assert out["values"]["discovery"] == pytest.approx(0.5 / 1.5)
+    assert out["eligible_listens"] == {"discovery": 2, "replay": 2}
     # artist weights a = 0.25, b = 1.5
     shares = [0.25 / 1.75, 1.5 / 1.75]
     expected = -sum(s * math.log(s) for s in shares) / math.log(2)
@@ -199,3 +201,69 @@ def test_axes_metadata():
     for axis in profile.AXES:
         assert axis["label"] and axis["description"].endswith(".")
         assert axis["description"].count(".") == 1  # one sentence
+
+
+# -- burn-in and the null rule (L1.1) -------------------------------------------
+
+
+def test_burn_in_masks_are_anchored_on_the_first_listen():
+    f = features_for(
+        [
+            (0, "a", "s", "r"),
+            (7 * DAY - 1, "a", "s", "r"),
+            (7 * DAY, "a", "s", "r"),  # replay burn-in ends here (inclusive)
+            (30 * DAY - 1, "a", "s", "r"),
+            (30 * DAY, "a", "s", "r"),  # discovery burn-in ends here (inclusive)
+        ]
+    )
+    assert f.replay_eligible.tolist() == [False, False, True, True, True]
+    assert f.discovery_eligible.tolist() == [False, False, False, False, True]
+
+
+def test_burn_in_removes_listens_from_numerator_and_denominator():
+    rows = [(i * 3600, "old", f"t{i}", "r") for i in range(4)]  # day 0: all in burn-in
+    rows += [(40 * DAY + i * 3600, "old", f"u{i}", "r") for i in range(3)]  # not discovery
+    rows += [(40 * DAY + 10 * 3600, "new", "n", "r")]  # discovery
+    f = features_for(rows)
+    out = profile.compute_profile(f, range(len(rows)), None, {})
+    # Without burn-in this would be 5 of 8; with it, 1 of the 4 eligible.
+    assert out["values"]["discovery"] == pytest.approx(0.25)
+    assert out["eligible_listens"]["discovery"] == 4
+    # Flags themselves are unchanged: the first listens still count as context.
+    assert f.discovery.tolist() == [True] * 4 + [False] * 3 + [True]
+
+
+def test_axis_is_null_below_the_eligible_floor_and_other_axes_are_kept():
+    rows = [(i * 600, "a", f"t{i}", "r") for i in range(200)]  # ~1.4 days: all burn-in
+    rows += [(8 * DAY + i * 600, "a", f"t{i}", "r") for i in range(150)]  # replay-eligible
+    f = features_for(rows)
+    out = profile.compute_profile(f, range(len(rows)), None, {}, min_eligible_listens=150)
+    assert out["values"]["discovery"] is None  # 0 eligible
+    assert out["values"]["replay"] == pytest.approx(0.0)  # exactly 150 eligible: kept
+    assert out["eligible_listens"] == {"discovery": 0, "replay": 150}
+    assert out["values"]["long_session"] is not None and out["values"]["breadth"] == 0.0
+
+    window = profile.compute_profile(f, range(200, 349), None, {}, min_eligible_listens=150)
+    assert window["values"]["replay"] is None  # 149 eligible
+    early = profile.compute_profile(f, range(200), None, {}, min_eligible_listens=150)
+    assert early["values"]["discovery"] is None and early["values"]["replay"] is None
+
+
+def test_empty_profile_with_a_floor_has_null_burn_in_axes():
+    f = features_for([(0, "a", "s", "r")])
+    out = profile.compute_profile(f, [], None, {}, min_eligible_listens=150)
+    assert out["values"]["discovery"] is None and out["values"]["night_share"] == 0.0
+
+
+def test_axis_correlation_skips_null_values_pairwise():
+    keys = profile.AXIS_KEYS
+    rows = []
+    for i in range(4):
+        row = dict.fromkeys(keys, 0.1 * (i + 1))
+        rows.append(row)
+    rows[0]["discovery"] = None  # leaves three usable profiles for discovery pairs
+    corr = profile.axis_correlation(rows)
+    assert corr["discovery"]["breadth"] == pytest.approx(1.0)
+    rows[1]["discovery"] = None  # two left: undefined
+    assert profile.axis_correlation(rows)["discovery"]["breadth"] is None
+    assert profile.axis_correlation(rows)["breadth"]["replay"] == pytest.approx(1.0)

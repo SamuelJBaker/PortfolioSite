@@ -4,6 +4,13 @@
 that look backward (discovery, replay) and session facts (binge, album mode,
 session length) are computed once over the full history, so listens before a
 window still count as context for it.
+
+Burn-in: at the start of the history every artist looks new and no track can
+have been played before, so discovery only counts listens at or after
+first_listen + discovery_lookback_days, and replay only those at or after
+first_listen + replay_lookback_days, in numerator and denominator alike. A
+profile with fewer than min_eligible_listens eligible listens for one of
+these axes reports null for it.
 """
 
 from __future__ import annotations
@@ -80,6 +87,8 @@ class Features:
     album_mode: np.ndarray
     long_session: np.ndarray
     night_share: np.ndarray
+    discovery_eligible: np.ndarray  # past the burn-in for discovery
+    replay_eligible: np.ndarray  # past the burn-in for replay
 
 
 def is_night(ts: int, tz: ZoneInfo, start_hour: int, end_hour: int) -> bool:
@@ -96,8 +105,8 @@ def listen_features(
     session_ids: Sequence[int],
     *,
     timezone: str,
-    discovery_days: float,
-    replay_days: float,
+    discovery_lookback_days: float,
+    replay_lookback_days: float,
     long_session_min_tracks: int,
     night_start_hour: int,
     night_end_hour: int,
@@ -116,14 +125,14 @@ def listen_features(
     last_played: dict[tuple[str, str], int] = {}
     for i, listen in enumerate(listens):
         ts, artist = listen.listened_at, artist_ids[i]
-        # discovery: the artist's first listen was at most discovery_days ago
+        # discovery: the artist's first listen was at most the lookback ago
         # (the first listen itself counts).
         first = first_heard.setdefault(artist, ts)
-        flags["discovery"][i] = ts - first <= discovery_days * DAY
-        # replay: the same track was played in the previous replay_days.
+        flags["discovery"][i] = ts - first <= discovery_lookback_days * DAY
+        # replay: the same track was played within the lookback.
         track = (artist, normalize_name(listen.track_name))
         previous = last_played.get(track)
-        flags["replay"][i] = previous is not None and ts - previous <= replay_days * DAY
+        flags["replay"][i] = previous is not None and ts - previous <= replay_lookback_days * DAY
         last_played[track] = ts
         # previous listen of the same session
         if i > 0 and session_ids[i - 1] == session_ids[i]:
@@ -137,8 +146,12 @@ def listen_features(
         flags["long"][i] = session_size[session_ids[i]] >= long_session_min_tracks
         flags["night"][i] = is_night(ts, tz, night_start_hour, night_end_hour)
 
+    timestamps = np.array([listen.listened_at for listen in listens], dtype=np.int64)
+    start = int(timestamps.min()) if n else 0
     return Features(
-        timestamps=np.array([listen.listened_at for listen in listens], dtype=np.int64),
+        timestamps=timestamps,
+        discovery_eligible=timestamps >= start + discovery_lookback_days * DAY,
+        replay_eligible=timestamps >= start + replay_lookback_days * DAY,
         artist_ids=list(artist_ids),
         discovery=flags["discovery"],
         replay=flags["replay"],
@@ -185,13 +198,21 @@ def eclecticism(
     return min(1.0, max(0.0, 1.0 - mean_cos / total)), skipped
 
 
+BURN_IN_AXES = {"discovery": "discovery_eligible", "replay": "replay_eligible"}
+
+
 def compute_profile(
     features: Features,
     rows: Sequence[int] | np.ndarray,
     weights: np.ndarray | None,
     vectors: dict[str, np.ndarray],
+    min_eligible_listens: int = 0,
 ) -> dict[str, Any]:
-    """Axis values for the listens in `rows`, weighted by `weights[rows]`."""
+    """Axis values for the listens in `rows`, weighted by `weights[rows]`.
+
+    discovery and replay use only the rows past their burn-in and are None
+    when fewer than min_eligible_listens such rows exist.
+    """
     rows = np.asarray(rows, dtype=np.int64)
     w = np.ones(len(rows)) if weights is None else np.asarray(weights, dtype=np.float64)[rows]
     total = float(w.sum())
@@ -199,7 +220,11 @@ def compute_profile(
         return {
             "n_listens": 0,
             "weight": 0.0,
-            "values": dict.fromkeys(AXIS_KEYS, 0.0),
+            "values": {
+                key: (None if key in BURN_IN_AXES and min_eligible_listens > 0 else 0.0)
+                for key in AXIS_KEYS
+            },
+            "eligible_listens": dict.fromkeys(BURN_IN_AXES, 0),
             "no_vector_listens": 0,
             "no_vector_share": 0.0,
         }
@@ -209,32 +234,48 @@ def compute_profile(
         artist = features.artist_ids[row]
         artist_weights[artist] = artist_weights.get(artist, 0.0) + weight
 
-    values = {"breadth": breadth(artist_weights)}
+    values: dict[str, float | None] = {"breadth": breadth(artist_weights)}
     values["eclecticism"], skipped = eclecticism(artist_weights, vectors)
+    eligible_counts: dict[str, int] = {}
     for key in SHARE_AXES:
-        values[key] = float(w[getattr(features, key)[rows]].sum() / total)
+        flags = getattr(features, key)[rows]
+        if key in BURN_IN_AXES:
+            eligible = getattr(features, BURN_IN_AXES[key])[rows]
+            count = int(eligible.sum())
+            eligible_counts[key] = count
+            weight = float(w[eligible].sum())
+            if count < max(min_eligible_listens, 1) or weight <= 0:
+                values[key] = None
+            else:
+                values[key] = float(w[eligible & flags].sum() / weight)
+        else:
+            values[key] = float(w[flags].sum() / total)
     no_vector = sum(1 for row in rows.tolist() if features.artist_ids[row] not in vectors)
     return {
         "n_listens": len(rows),
         "weight": total,
         "values": values,
+        "eligible_listens": eligible_counts,
         "no_vector_listens": no_vector,
         "no_vector_share": skipped / total,
     }
 
 
-def axis_correlation(profiles: Sequence[dict[str, float]]) -> dict[str, dict[str, float | None]]:
-    """Pairwise Pearson r of the axes across profiles. None when an axis is
-    constant or there are fewer than three profiles (r is then +-1 or
-    undefined by construction and says nothing)."""
-    matrix = np.array([[p[key] for key in AXIS_KEYS] for p in profiles], dtype=np.float64)
+def axis_correlation(
+    profiles: Sequence[dict[str, float | None]],
+) -> dict[str, dict[str, float | None]]:
+    """Pairwise Pearson r of the axes across profiles, using for each pair
+    the profiles where both axes are non-null. None when fewer than three
+    such profiles remain or an axis is constant over them."""
     out: dict[str, dict[str, float | None]] = {}
-    for i, a in enumerate(AXIS_KEYS):
+    for a in AXIS_KEYS:
         out[a] = {}
-        for j, b in enumerate(AXIS_KEYS):
+        for b in AXIS_KEYS:
+            pairs = [(p[a], p[b]) for p in profiles if p[a] is not None and p[b] is not None]
             value: float | None = None
-            if len(profiles) >= 3:
-                x, y = matrix[:, i], matrix[:, j]
+            if len(pairs) >= 3:
+                x = np.array([pair[0] for pair in pairs], dtype=np.float64)
+                y = np.array([pair[1] for pair in pairs], dtype=np.float64)
                 if x.std() > 1e-12 and y.std() > 1e-12:
                     value = float(np.corrcoef(x, y)[0, 1])
             out[a][b] = value

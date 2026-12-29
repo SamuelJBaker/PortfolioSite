@@ -18,6 +18,8 @@ def test_defaults_match_the_spec():
     assert cfg.eras.min_window_listens == 60
     assert cfg.eras.max_eras == 12
     assert cfg.profile.half_life_days == 90
+    assert cfg.profile.discovery_lookback_days == 30 and cfg.profile.replay_lookback_days == 7
+    assert cfg.profile.min_eligible_listens == 150
     assert cfg.root == DEFAULT_CONFIG_PATH.parent
 
 

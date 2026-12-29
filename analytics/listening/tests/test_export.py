@@ -137,3 +137,17 @@ def test_comparison_run_does_not_overwrite_the_artifact(synthetic_cfg):
     assert "export" not in results and path.read_bytes() == before
     assert (synthetic_cfg.out_dir / "neighbors.sppmi.md").exists()
     assert (synthetic_cfg.out_dir / "profiles_report.sppmi.json").exists()
+
+
+def test_schema_accepts_null_axis_values_only_as_null():
+    doc = json.loads(export.EXAMPLE_PATH.read_text(encoding="utf-8"))
+    doc["eras"][0]["values"]["discovery"] = None
+    doc["profiles"]["all_time"]["values"]["replay"] = None
+    export.validate(doc)
+    assert b'"discovery":null' in export.canonical_json(doc, 4)
+    doc["eras"][0]["values"]["discovery"] = "n/a"
+    with pytest.raises(export.ExportError):
+        export.validate(doc)
+    del doc["eras"][0]["values"]["discovery"]  # null is allowed, absence is not
+    with pytest.raises(export.ExportError):
+        export.validate(doc)

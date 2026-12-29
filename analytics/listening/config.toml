@@ -87,8 +87,13 @@ svd_dim = 8
 
 [profile]
 half_life_days = 90
-discovery_days = 30
-replay_days = 7
+# Lookbacks, also used as burn-in: discovery ignores listens in the first
+# discovery_lookback_days of the history, replay those in the first
+# replay_lookback_days.
+discovery_lookback_days = 30
+replay_lookback_days = 7
+# Below this many eligible listens, discovery or replay is null for a profile.
+min_eligible_listens = 150
 long_session_min_tracks = 10
 # Night is [night_start_hour, 24) plus [0, night_end_hour), local time.
 night_start_hour = 22
