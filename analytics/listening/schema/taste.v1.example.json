@@ -218,41 +218,57 @@
   "axes": [
     {
       "description": "How evenly listening is spread across artists.",
+      "display_max": 0.99,
+      "display_min": 0.76,
       "key": "breadth",
       "label": "Breadth"
     },
     {
       "description": "How far apart the artists are in sound and listening context.",
+      "display_max": 0.15,
+      "display_min": 0.04,
       "key": "eclecticism",
       "label": "Eclecticism"
     },
     {
       "description": "Share of listens to artists first heard in the previous 30 days.",
+      "display_max": 0.1,
+      "display_min": 0.0,
       "key": "discovery",
       "label": "Discovery"
     },
     {
       "description": "Share of listens to a track already played in the previous 7 days.",
+      "display_max": 0.75,
+      "display_min": 0.6,
       "key": "replay",
       "label": "Replay"
     },
     {
       "description": "Share of listens that follow another track by the same artist.",
+      "display_max": 0.39,
+      "display_min": 0.25,
       "key": "artist_binge",
       "label": "Artist binge"
     },
     {
       "description": "Share of listens that follow another track from the same release.",
+      "display_max": 0.54,
+      "display_min": 0.43,
       "key": "album_mode",
       "label": "Album mode"
     },
     {
       "description": "Share of listens inside sessions of at least 10 tracks.",
+      "display_max": 0.77,
+      "display_min": 0.56,
       "key": "long_session",
       "label": "Long sessions"
     },
     {
       "description": "Share of listens between 22:00 and 04:00 local time.",
+      "display_max": 0.57,
+      "display_min": 0.45,
       "key": "night_share",
       "label": "Night share"
     }
@@ -275,19 +291,23 @@
   "drift": {
     "windows": [
       {
-        "jsd": null,
+        "jsd_artists": null,
+        "jsd_tags": null,
         "start": "2026-01-01"
       },
       {
-        "jsd": 0.034,
+        "jsd_artists": 0.0377,
+        "jsd_tags": 0.034,
         "start": "2026-02-01"
       },
       {
-        "jsd": 0.5844,
+        "jsd_artists": 0.5637,
+        "jsd_tags": 0.5844,
         "start": "2026-03-01"
       },
       {
-        "jsd": 0.0358,
+        "jsd_artists": 0.0588,
+        "jsd_tags": 0.0358,
         "start": "2026-04-01"
       }
     ]
@@ -352,11 +372,11 @@
         "album_mode": 0.4721,
         "artist_binge": 0.3197,
         "breadth": 0.8021,
-        "discovery": 0.5429,
+        "discovery": 0.0819,
         "eclecticism": 0.0971,
         "long_session": 0.6202,
         "night_share": 0.5193,
-        "replay": 0.6695
+        "replay": 0.6929
       }
     },
     {
@@ -429,7 +449,7 @@
   ],
   "meta": {
     "behavior_method": "sgns",
-    "config_hash": "6ef31101163d076eb1b0260b82e628a9c2a710aa5df3073734ebc618b2422ef5",
+    "config_hash": "7949858a9209897dc1bcfcbb4b3bcaab63be7c3e5a6a6a2675464b3cd0496ad2",
     "coverage": {
       "artists": 13,
       "map_artists": 13,
@@ -456,11 +476,11 @@
         "album_mode": 0.4829,
         "artist_binge": 0.3074,
         "breadth": 0.9589,
-        "discovery": 0.2762,
+        "discovery": 0.0439,
         "eclecticism": 0.1114,
         "long_session": 0.6791,
         "night_share": 0.513,
-        "replay": 0.6719
+        "replay": 0.6824
       }
     },
     "recent": {
@@ -472,12 +492,276 @@
         "album_mode": 0.4823,
         "artist_binge": 0.3071,
         "breadth": 0.9525,
-        "discovery": 0.1959,
+        "discovery": 0.0366,
         "eclecticism": 0.1095,
         "long_session": 0.6905,
         "night_share": 0.5178,
-        "replay": 0.6821
+        "replay": 0.689
       }
     }
-  }
+  },
+  "windows": [
+    {
+      "artist_plays": {
+        "mbid-folk-00": 4,
+        "mbid-folk-01": 5,
+        "mbid-folk-02": 6,
+        "mbid-jazz-00": 2,
+        "mbid-jazz-02": 2,
+        "mbid-pop-00": 42,
+        "mbid-pop-01": 26,
+        "mbid-pop-02": 33,
+        "mbid-rock-00": 55,
+        "mbid-rock-01": 28,
+        "mbid-rock-02": 31
+      },
+      "end": "2026-01-31",
+      "era_id": "era-01",
+      "id": "2026-01",
+      "low_confidence": false,
+      "n_listens": 234,
+      "start": "2026-01-01",
+      "top_artists": [
+        {
+          "id": "mbid-rock-00",
+          "name": "Rock 0",
+          "plays": 55
+        },
+        {
+          "id": "mbid-pop-00",
+          "name": "Pop 0",
+          "plays": 42
+        },
+        {
+          "id": "mbid-pop-02",
+          "name": "Pop 2",
+          "plays": 33
+        },
+        {
+          "id": "mbid-rock-02",
+          "name": "Rock 2",
+          "plays": 31
+        },
+        {
+          "id": "mbid-rock-01",
+          "name": "Rock 1",
+          "plays": 28
+        }
+      ],
+      "top_tags": [
+        "pop",
+        "rock",
+        "indie rock",
+        "synth pop",
+        "dance pop"
+      ],
+      "values": {
+        "album_mode": 0.4786,
+        "artist_binge": 0.2735,
+        "breadth": 0.8415,
+        "discovery": null,
+        "eclecticism": 0.0962,
+        "long_session": 0.6538,
+        "night_share": 0.5043,
+        "replay": 0.7099
+      }
+    },
+    {
+      "artist_plays": {
+        "mbid-folk-00": 2,
+        "mbid-folk-02": 2,
+        "mbid-jazz-00": 2,
+        "mbid-jazz-01": 2,
+        "mbid-jazz-02": 3,
+        "mbid-pop-00": 32,
+        "mbid-pop-01": 30,
+        "mbid-pop-02": 21,
+        "mbid-rock-00": 53,
+        "mbid-rock-01": 29,
+        "mbid-rock-02": 56
+      },
+      "end": "2026-02-28",
+      "era_id": "era-01",
+      "id": "2026-02",
+      "low_confidence": false,
+      "n_listens": 232,
+      "start": "2026-02-01",
+      "top_artists": [
+        {
+          "id": "mbid-rock-02",
+          "name": "Rock 2",
+          "plays": 56
+        },
+        {
+          "id": "mbid-rock-00",
+          "name": "Rock 0",
+          "plays": 53
+        },
+        {
+          "id": "mbid-pop-00",
+          "name": "Pop 0",
+          "plays": 32
+        },
+        {
+          "id": "mbid-pop-01",
+          "name": "Pop 1",
+          "plays": 30
+        },
+        {
+          "id": "mbid-rock-01",
+          "name": "Rock 1",
+          "plays": 29
+        }
+      ],
+      "top_tags": [
+        "rock",
+        "indie rock",
+        "pop",
+        "synth pop",
+        "garage rock"
+      ],
+      "values": {
+        "album_mode": 0.4655,
+        "artist_binge": 0.3664,
+        "breadth": 0.7989,
+        "discovery": 0.0819,
+        "eclecticism": 0.0961,
+        "long_session": 0.5862,
+        "night_share": 0.5345,
+        "replay": 0.681
+      }
+    },
+    {
+      "artist_plays": {
+        "mbid-folk-00": 34,
+        "mbid-folk-01": 32,
+        "mbid-folk-02": 31,
+        "mbid-jazz-00": 43,
+        "mbid-jazz-01": 31,
+        "mbid-jazz-02": 38,
+        "mbid-pop-00": 13,
+        "mbid-pop-01": 5,
+        "mbid-pop-02": 7,
+        "mbid-rock-00": 6,
+        "mbid-rock-01": 3,
+        "mbid-rock-02": 5
+      },
+      "end": "2026-03-31",
+      "era_id": "era-02",
+      "id": "2026-03",
+      "low_confidence": false,
+      "n_listens": 248,
+      "start": "2026-03-01",
+      "top_artists": [
+        {
+          "id": "mbid-jazz-00",
+          "name": "Jazz 0",
+          "plays": 43
+        },
+        {
+          "id": "mbid-jazz-02",
+          "name": "Jazz 2",
+          "plays": 38
+        },
+        {
+          "id": "mbid-folk-00",
+          "name": "Folk 0",
+          "plays": 34
+        },
+        {
+          "id": "mbid-folk-01",
+          "name": "Folk 1",
+          "plays": 32
+        },
+        {
+          "id": "mbid-folk-02",
+          "name": "Folk 2",
+          "plays": 31
+        }
+      ],
+      "top_tags": [
+        "jazz",
+        "folk",
+        "bebop",
+        "indie folk",
+        "cool jazz"
+      ],
+      "values": {
+        "album_mode": 0.5121,
+        "artist_binge": 0.2702,
+        "breadth": 0.8869,
+        "discovery": 0.0403,
+        "eclecticism": 0.1004,
+        "long_session": 0.7298,
+        "night_share": 0.4637,
+        "replay": 0.621
+      }
+    },
+    {
+      "artist_plays": {
+        "mbid-folk-00": 27,
+        "mbid-folk-01": 18,
+        "mbid-folk-02": 23,
+        "mbid-jazz-00": 71,
+        "mbid-jazz-01": 30,
+        "mbid-jazz-02": 58,
+        "mbid-pop-00": 2,
+        "mbid-pop-02": 2,
+        "mbid-rock-00": 7,
+        "mbid-rock-01": 4,
+        "mbid-rock-02": 4,
+        "name:mystery-act": 3
+      },
+      "end": "2026-04-30",
+      "era_id": "era-02",
+      "id": "2026-04",
+      "low_confidence": false,
+      "n_listens": 249,
+      "start": "2026-04-01",
+      "top_artists": [
+        {
+          "id": "mbid-jazz-00",
+          "name": "Jazz 0",
+          "plays": 71
+        },
+        {
+          "id": "mbid-jazz-02",
+          "name": "Jazz 2",
+          "plays": 58
+        },
+        {
+          "id": "mbid-jazz-01",
+          "name": "Jazz 1",
+          "plays": 30
+        },
+        {
+          "id": "mbid-folk-00",
+          "name": "Folk 0",
+          "plays": 27
+        },
+        {
+          "id": "mbid-folk-02",
+          "name": "Folk 2",
+          "plays": 23
+        }
+      ],
+      "top_tags": [
+        "jazz",
+        "bebop",
+        "folk",
+        "cool jazz",
+        "indie folk"
+      ],
+      "values": {
+        "album_mode": 0.4739,
+        "artist_binge": 0.3213,
+        "breadth": 0.7915,
+        "discovery": 0.012,
+        "eclecticism": 0.0853,
+        "long_session": 0.739,
+        "night_share": 0.5502,
+        "replay": 0.7269
+      }
+    }
+  ]
 }

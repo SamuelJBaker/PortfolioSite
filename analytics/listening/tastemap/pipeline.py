@@ -152,17 +152,16 @@ def make_profiles(
         result = profile.compute_profile(features, era["rows"], None, vectors, floor)
         result["low_confidence"] = result["n_listens"] < p.low_confidence_listens
         era_profiles.append(result)
-    window_profiles = [
-        profile.compute_profile(features, window.rows, None, vectors, floor)
-        for window in era_result["windows"]
-    ]
+    window_profiles = []
+    for window in era_result["windows"]:
+        result = profile.compute_profile(features, window.rows, None, vectors, floor)
+        result["low_confidence"] = result["n_listens"] < p.low_confidence_listens
+        window_profiles.append(result)
     return {
         "all_time": profile.compute_profile(features, everything, None, vectors, floor),
         "recent": recent,
         "eras": era_profiles,
         "correlation_eras": profile.axis_correlation([e["values"] for e in era_profiles]),
-        # Not asked for, but with few eras the era matrix is empty; the same
-        # correlation across monthly windows is the usable one.
         "correlation_windows": profile.axis_correlation([w["values"] for w in window_profiles]),
         "windows": window_profiles,
     }
@@ -283,6 +282,10 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
             "eras": [
                 {"label": era["label"], **prof}
                 for era, prof in zip(era_result["eras"], profiles["eras"], strict=True)
+            ],
+            "windows": [
+                {"id": info["id"], **prof}
+                for info, prof in zip(era_result["window_info"], profiles["windows"], strict=True)
             ],
             "correlation_eras": profiles["correlation_eras"],
             "correlation_windows": profiles["correlation_windows"],

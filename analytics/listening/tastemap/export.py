@@ -18,7 +18,7 @@ import jsonschema
 from tastemap import project
 from tastemap.config import Config
 from tastemap.merge import SOURCE_MERGED
-from tastemap.profile import AXES
+from tastemap.profile import AXES, display_range
 
 SCHEMA_VERSION = 1
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema" / "taste.v1.schema.json"
@@ -86,8 +86,10 @@ def _sources(listens: list[Any]) -> list[str]:
 
 
 def build_document(
-    cfg: Config, results: dict[str, Any], coverage: dict[str, Any], *, map_only_plays: bool
+    cfg: Config, results: dict[str, Any], coverage: dict[str, Any], *, era_plays: bool = True
 ) -> dict[str, Any]:
+    """era_plays=False leaves artist_plays out of eras[] (it is the sum of the
+    era's windows); used only when the document is over the size target."""
     data, emb = results["data"], results["embedding"]
     proj, era_result, profiles = results["projection"], results["eras"], results["profiles"]
 
@@ -118,25 +120,54 @@ def build_document(
         for i, artist in enumerate(proj.ids)
     ]
 
+    def map_plays(artist_plays: dict[str, int]) -> dict[str, int]:
+        return {a: n for a, n in artist_plays.items() if a in on_map}
+
     eras = []
     for era, prof in zip(era_result["eras"], profiles["eras"], strict=True):
-        artist_plays = era["artist_plays"]
-        if map_only_plays:
-            artist_plays = {a: n for a, n in artist_plays.items() if a in on_map}
-        eras.append(
-            {
-                "id": era["id"],
-                "start": era["start"],
-                "end": era["end"],
-                "label": era["label"],
-                "n_listens": era["n_listens"],
-                "low_confidence": prof["low_confidence"],
-                "values": prof["values"],
-                "top_artists": era["top_artists"],
-                "top_tags": era["top_tags"],
-                "artist_plays": artist_plays,
-            }
-        )
+        item = {
+            "id": era["id"],
+            "start": era["start"],
+            "end": era["end"],
+            "label": era["label"],
+            "n_listens": era["n_listens"],
+            "low_confidence": prof["low_confidence"],
+            "values": prof["values"],
+            "top_artists": era["top_artists"],
+            "top_tags": era["top_tags"],
+        }
+        if era_plays:
+            item["artist_plays"] = map_plays(era["artist_plays"])
+        eras.append(item)
+
+    windows = [
+        {
+            "id": info["id"],
+            "start": info["start"],
+            "end": info["end"],
+            "era_id": info["era_id"],
+            "n_listens": info["n_listens"],
+            "low_confidence": prof["low_confidence"],
+            "values": prof["values"],
+            "top_artists": info["top_artists"],
+            "top_tags": info["top_tags"],
+            "artist_plays": map_plays(info["artist_plays"]),
+        }
+        for info, prof in zip(era_result["window_info"], profiles["windows"], strict=True)
+    ]
+
+    decimals = int(cfg.export.float_decimals)
+    scale_from = [*windows, profiles["all_time"], profiles["recent"]]
+    axes = []
+    for axis in AXES:
+        # Ranges are taken from the values as exported (already rounded), so a
+        # reader recomputing them from the JSON gets the same numbers.
+        shown = [
+            None if (v := item["values"][axis["key"]]) is None else round(v, decimals)
+            for item in scale_from
+        ]
+        low, high = display_range(shown)
+        axes.append({**axis, "display_min": low, "display_max": high})
 
     total = len(data.listens)
     recent = profiles["recent"]
@@ -163,10 +194,11 @@ def build_document(
                 ),
             },
         },
-        "axes": AXES,
+        "axes": axes,
         "artists": artists,
         "clusters": proj.clusters,
         "eras": eras,
+        "windows": windows,
         "profiles": {
             "all_time": {
                 "n_listens": profiles["all_time"]["n_listens"],
@@ -185,15 +217,13 @@ def build_document(
 
 
 def export(cfg: Config, results: dict[str, Any], coverage: dict[str, Any]) -> dict[str, Any]:
-    """Write out/taste.v1.json. Trims artist_plays to map artists only when
-    the full document is over export.max_bytes. Fails loudly if invalid."""
+    """Write out/taste.v1.json. Drops eras[].artist_plays when the full
+    document is over export.max_bytes. Fails loudly if invalid."""
     decimals = int(cfg.export.float_decimals)
-    full = canonical_json(build_document(cfg, results, coverage, map_only_plays=False), decimals)
+    full = canonical_json(build_document(cfg, results, coverage), decimals)
     payload, trimmed = full, False
     if len(full) > cfg.export.max_bytes:
-        payload = canonical_json(
-            build_document(cfg, results, coverage, map_only_plays=True), decimals
-        )
+        payload = canonical_json(build_document(cfg, results, coverage, era_plays=False), decimals)
         trimmed = True
 
     validate(json.loads(payload))  # validate exactly what is written
@@ -206,10 +236,14 @@ def export(cfg: Config, results: dict[str, Any], coverage: dict[str, Any]) -> di
         "path": str(path.relative_to(cfg.root)),
         "bytes": len(payload),
         "bytes_untrimmed": len(full),
-        "artist_plays_trimmed_to_map": trimmed,
+        "era_artist_plays_dropped": trimmed,
         "over_target": len(payload) > cfg.export.max_bytes,
         "target_bytes": cfg.export.max_bytes,
         "sha256": hashlib.sha256(payload).hexdigest(),
+        "bytes_by_section": {
+            key: len(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True))
+            for key, value in json.loads(payload).items()
+        },
     }
     (cfg.out_dir / "export_report.json").write_text(
         json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8"
