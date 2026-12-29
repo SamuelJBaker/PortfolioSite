@@ -19,6 +19,8 @@ min_interval_musicbrainz = 1.0
 page_size = 1000
 # Artist MBIDs per metadata request.
 artist_batch_size = 50
+# Recording MBIDs per POST /1/metadata/recording/ (API max 1000).
+recording_batch_size = 200
 # Export polling: first delay and ceiling, in seconds.
 export_poll_initial = 30
 export_poll_max = 120
