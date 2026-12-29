@@ -63,7 +63,7 @@ def make_embedding(cfg: Config, data: Dataset, method: str | None = None) -> emb
         artist_tag_weights(data),
         min_artist_plays=e.min_artist_plays,
         window=e.cooc_window,
-        sppmi_k=e.sppmi_k,
+        sppmi_k=e.sppmi_shift_k,
         behavior_dim=e.behavior_dim,
         content_dim=e.content_dim,
         alpha=e.alpha,
@@ -187,7 +187,8 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
     rows = embed.neighbor_table(
         emb, data.names, data.plays, cfg.embed.sanity_top_artists, cfg.embed.sanity_neighbors
     )
-    suffix = "" if emb.behavior_method == "sppmi" else f".{emb.behavior_method}"
+    is_default = emb.behavior_method == cfg.embed.behavior_method
+    suffix = "" if is_default else f".{emb.behavior_method}"
     write_json(cfg.out_dir / f"neighbors{suffix}.json", rows)
     (cfg.out_dir / f"neighbors{suffix}.md").write_text(
         ascii_fold(embed.neighbor_markdown(rows)), encoding="utf-8"
@@ -236,9 +237,9 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
         "eras": era_result,
         "profiles": profiles,
     }
-    # The published artifact is always the configured method; --behavior sgns
-    # is a comparison run and must not overwrite it.
-    if emb.behavior_method == cfg.embed.behavior_method:
+    # The published artifact is always the configured method; --behavior with
+    # the other method is a comparison run and must not overwrite it.
+    if is_default:
         coverage = enrich.coverage_report(data.listens, enrichment)
         report = export.export(cfg, results, coverage)
         results["export"] = report

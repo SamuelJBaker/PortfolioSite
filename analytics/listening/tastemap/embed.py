@@ -1,9 +1,10 @@
 """Artist vectors: behavioral (co-listening), content (tags), and fused.
 
-Behavioral default: shifted positive PMI over artist co-occurrence inside
-session sequences, factorized by SVD. This is the matrix-factorization form of
-skip-gram with negative sampling (Levy and Goldberg 2014) and is steadier than
-SGNS on a corpus this small. gensim Word2Vec is available for comparison.
+Behavioral default: gensim skip-gram with negative sampling (SGNS) over the
+artist sequences of sessions. The alternative is shifted positive PMI over
+artist co-occurrence, factorized by SVD, which is the matrix-factorization
+form of SGNS (Levy and Goldberg 2014). With the L1 shift of log 5 it zeroed
+the most played artists, so the alternative now defaults to no shift (k = 1).
 
 All SVDs here are dense and exact (numpy LAPACK): the matrices are a few
 hundred rows, and it keeps the result free of iterative-solver randomness.
@@ -12,6 +13,7 @@ hundred rows, and it keeps the result free of iterative-solver randomness.
 from __future__ import annotations
 
 import math
+import zlib
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -125,6 +127,12 @@ def behavior_sppmi(
     return svd_reduce(matrix, dim, power=0.5)
 
 
+def stable_hash(text: str) -> int:
+    """gensim seeds each word vector from hashfxn(word + seed). Python's
+    builtin hash is salted per process (PYTHONHASHSEED), so use CRC32."""
+    return zlib.crc32(text.encode("utf-8"))
+
+
 def behavior_sgns(
     sequences: Sequence[Sequence[str]],
     vocab: Sequence[str],
@@ -134,37 +142,34 @@ def behavior_sgns(
     epochs: int,
     seed: int,
 ) -> np.ndarray:
-    """gensim skip-gram with negative sampling. Comparison only."""
-    try:
-        from gensim.models import Word2Vec
-    except ImportError as exc:
-        raise RuntimeError("--behavior sgns needs gensim: uv sync --extra sgns") from exc
+    """gensim skip-gram with negative sampling, reproducible across processes:
+    one worker, a fixed seed, a non-salted hash function, and a vocabulary
+    built from counts in sorted id order (so frequency ties break by id, not
+    by the order artists first appear)."""
+    from gensim.models import Word2Vec
+
+    sentences = [list(seq) for seq in sequences]
+    counts = Counter(artist for seq in sentences for artist in seq)
+    out = np.zeros((len(vocab), dim), dtype=np.float64)
+    if not counts:
+        return out
     model = Word2Vec(
-        sentences=[list(seq) for seq in sequences],
         sg=1,
         negative=negative,
         window=window,
         vector_size=dim,
-        epochs=epochs,
         workers=1,
         seed=seed,
         min_count=1,
         sorted_vocab=1,
-        hashfxn=_stable_hash,
+        hashfxn=stable_hash,
     )
-    out = np.zeros((len(vocab), dim), dtype=np.float64)
+    model.build_vocab_from_freq({artist: counts[artist] for artist in sorted(counts)})
+    model.train(sentences, total_examples=len(sentences), epochs=epochs)
     for i, artist in enumerate(vocab):
         if artist in model.wv:
             out[i] = model.wv[artist]
     return out
-
-
-def _stable_hash(text: str) -> int:
-    """gensim seeds each word vector from hash(word); the builtin hash is
-    salted per process, so use a fixed one."""
-    import zlib
-
-    return zlib.crc32(text.encode("utf-8"))
 
 
 # -- content -------------------------------------------------------------------
@@ -214,7 +219,7 @@ def build_embedding(
     behavior_dim: int,
     content_dim: int,
     alpha: float,
-    method: str = "sppmi",
+    method: str = "sgns",
     sgns_negative: int = 5,
     sgns_epochs: int = 50,
     seed: int = 0,

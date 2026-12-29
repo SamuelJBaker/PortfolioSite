@@ -46,10 +46,12 @@ session_gap_minutes = 30
 
 [embed]
 min_artist_plays = 3
-# "sppmi" (default) or "sgns" (gensim, comparison only).
-behavior_method = "sppmi"
+# "sgns" (default: gensim skip-gram with negative sampling) or "sppmi"
+# (shifted positive PMI + SVD, the alternative).
+behavior_method = "sgns"
 cooc_window = 5
-sppmi_k = 5
+# PMI shift for the sppmi alternative is log(sppmi_shift_k); 1 means no shift.
+sppmi_shift_k = 1
 behavior_dim = 32
 content_dim = 32
 # Fusion weight: z = concat(sqrt(alpha) * behavior, sqrt(1 - alpha) * content).

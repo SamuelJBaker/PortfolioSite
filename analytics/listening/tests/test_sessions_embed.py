@@ -139,7 +139,46 @@ def test_neighbor_table_skips_artists_without_a_vector():
 
 
 def test_sgns_is_seeded():
-    pytest.importorskip("gensim")
     first, second = _build("sgns"), _build("sgns")
     assert np.array_equal(first.behavior, second.behavior)
     assert first.has_behavior.tolist() == [True, True, True, True, False]
+    assert not np.array_equal(first.behavior, _build("sgns", seed=8).behavior)
+
+
+def test_stable_hash_is_crc32_not_the_salted_builtin():
+    assert embed.stable_hash("abc") == 891568578
+
+
+_CHILD = """
+import hashlib, sys, tempfile, pathlib
+import numpy as np
+from tests.conftest import make_project
+from tastemap import pipeline
+with tempfile.TemporaryDirectory() as tmp:
+    cfg = make_project(pathlib.Path(tmp))
+    results = pipeline.build(cfg)
+    vectors = np.ascontiguousarray(results["embedding"].behavior)
+    artifact = (cfg.out_dir / "taste.v1.json").read_bytes()
+sys.stderr.write(hashlib.sha256(vectors.tobytes()).hexdigest() + " ")
+sys.stderr.write(hashlib.sha256(artifact).hexdigest())
+"""
+
+
+def test_separate_processes_give_identical_vectors_and_artifact():
+    """Two interpreters with different hash salts must agree byte for byte."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    digests = []
+    for salt in ("1", "2", "random"):
+        env = {**os.environ, "PYTHONHASHSEED": salt}
+        done = subprocess.run(
+            [sys.executable, "-c", _CHILD], cwd=root, env=env, capture_output=True, text=True
+        )
+        assert done.returncode == 0, done.stderr
+        digests.append(done.stderr.strip().split()[-2:])
+    assert digests[0] == digests[1] == digests[2]
+    assert all(len(part) == 64 for part in digests[0])
