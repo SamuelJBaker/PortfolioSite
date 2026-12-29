@@ -69,14 +69,34 @@ def test_export_archive_floats_and_page_overlap(tmp_path):
 def test_choose_export_prefers_completed_unexpired_full_history():
     now = datetime(2026, 12, 29, tzinfo=UTC)
     exports = [
-        {"export_id": 4, "status": "waiting", "start_time": None, "end_time": None,
-         "available_until": None},
-        {"export_id": 3, "status": "completed", "start_time": 5, "end_time": None,
-         "available_until": "2027-01-28T00:00:00+00:00"},
-        {"export_id": 2, "status": "completed", "start_time": None, "end_time": None,
-         "available_until": "2026-12-01T00:00:00+00:00"},
-        {"export_id": 1, "status": "completed", "start_time": None, "end_time": None,
-         "available_until": "2027-01-28T00:00:00+00:00"},
+        {
+            "export_id": 4,
+            "status": "waiting",
+            "start_time": None,
+            "end_time": None,
+            "available_until": None,
+        },
+        {
+            "export_id": 3,
+            "status": "completed",
+            "start_time": 5,
+            "end_time": None,
+            "available_until": "2027-01-28T00:00:00+00:00",
+        },
+        {
+            "export_id": 2,
+            "status": "completed",
+            "start_time": None,
+            "end_time": None,
+            "available_until": "2026-12-01T00:00:00+00:00",
+        },
+        {
+            "export_id": 1,
+            "status": "completed",
+            "start_time": None,
+            "end_time": None,
+            "available_until": "2027-01-28T00:00:00+00:00",
+        },
     ]
     assert lb.choose_export(exports, now)["export_id"] == 1
     assert lb.choose_export(exports[:3], now)["export_id"] == 4
@@ -166,8 +186,18 @@ def lb_row(ts, track="Alpha Song", artist="Band One"):
 
 
 def sp_row(start, track="Alpha Song", artist="Band One", ms=200000):
-    return Listen(start, track, artist, "First Album", source="spotify", ms_played=ms,
-                  skipped=False, reason_start="clickrow", reason_end="trackdone", shuffle=True)
+    return Listen(
+        start,
+        track,
+        artist,
+        "First Album",
+        source="spotify",
+        ms_played=ms,
+        skipped=False,
+        reason_start="clickrow",
+        reason_end="trackdone",
+        shuffle=True,
+    )
 
 
 def test_normalize_name():

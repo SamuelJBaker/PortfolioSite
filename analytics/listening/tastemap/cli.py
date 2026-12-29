@@ -32,7 +32,10 @@ def run_fetch(cfg: Config, args: argparse.Namespace) -> None:
 
 
 def run_enrich(cfg: Config, args: argparse.Namespace) -> None:
-    raise NotImplementedError("enrich arrives in step 3")
+    """Resolve artist tags; write out/enrichment.json and out/coverage.json."""
+    from tastemap import enrich, merge
+
+    enrich.run(cfg, merge.read_table(table_path(cfg)))
 
 
 def run_build(cfg: Config, args: argparse.Namespace) -> None:

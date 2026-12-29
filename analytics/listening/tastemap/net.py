@@ -15,11 +15,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-ALLOWED_HOSTS = frozenset(
-    {"api.listenbrainz.org", "labs.api.listenbrainz.org", "musicbrainz.org"}
-)
+ALLOWED_HOSTS = frozenset({"api.listenbrainz.org", "labs.api.listenbrainz.org", "musicbrainz.org"})
 MAX_ATTEMPTS = 5
 TIMEOUT_SECONDS = 60.0
+NON_JSON_ATTEMPTS = 4
+NON_JSON_BACKOFF_SECONDS = 30.0
 
 
 class NetworkError(RuntimeError):
@@ -129,10 +129,7 @@ class Client:
         kwargs: dict[str, Any] = {"params": params, "headers": headers}
         if body is not None:
             kwargs["json"] = body
-        response = self._send(method, url, **kwargs)
-        if response.status_code != 200:
-            raise NetworkError(f"{method} {url}: HTTP {response.status_code}")
-        decoded = response.json()
+        decoded = self._fetch_json(method, url, kwargs)
         if cache:
             path.parent.mkdir(parents=True, exist_ok=True)
             record = {"method": method, "url": url, "params": params or {}, "body": decoded}
@@ -140,6 +137,25 @@ class Client:
             tmp.write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
             tmp.replace(path)
         return decoded
+
+    def _fetch_json(self, method: str, url: str, kwargs: dict[str, Any]) -> Any:
+        """One JSON response. The gateway sometimes answers 200 with an HTML
+        "Verifying your browser" page instead of the API; that is a request to
+        slow down, so wait and retry a few times, then fail. Never cached."""
+        host = self._host(url)
+        for attempt in range(1, NON_JSON_ATTEMPTS + 1):
+            response = self._send(method, url, **kwargs)
+            if response.status_code != 200:
+                raise NetworkError(f"{method} {url}: HTTP {response.status_code}")
+            if "json" in response.headers.get("Content-Type", ""):
+                return response.json()
+            wait = NON_JSON_BACKOFF_SECONDS * attempt
+            print(f"net: {host} answered with a non-JSON page; waiting {wait:.0f}s")
+            self._next_allowed[host] = time.monotonic() + wait
+        raise NetworkError(
+            f"{method} {url}: non-JSON response {NON_JSON_ATTEMPTS} times; "
+            "the host is challenging this client. Try again later."
+        )
 
     def download(self, url: str, dest: Path, headers: dict[str, str] | None = None) -> int:
         """Stream a response body to dest. Returns the byte count."""

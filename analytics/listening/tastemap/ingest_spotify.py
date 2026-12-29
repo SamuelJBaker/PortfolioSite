@@ -40,8 +40,8 @@ class SpotifyStream:
         return self.ended_at - self.ms_played // 1000
 
     def is_listen(self, min_ms_played: int) -> bool:
-        return bool(self.track_name) and bool(self.artist_name) and (
-            self.ms_played >= min_ms_played
+        return (
+            bool(self.track_name) and bool(self.artist_name) and (self.ms_played >= min_ms_played)
         )
 
     def to_listen(self) -> Listen:
