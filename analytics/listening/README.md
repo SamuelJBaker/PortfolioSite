@@ -13,19 +13,11 @@ repo root.
 
 Needs `uv` and Python 3.12 or newer (3.13 is pinned in `.python-version`).
 
-The virtualenv must live outside the repo. The site's `eslint .` lints any
-JavaScript it finds, including files shipped inside Python packages, and the
-eslint config is not ours to change here. A symlinked `.venv` is skipped by
-eslint and honored by uv:
-
     cd analytics/listening
-    mkdir -p ~/.cache/tastemap
-    UV_PROJECT_ENVIRONMENT=$HOME/.cache/tastemap/venv uv sync
-    ln -s ~/.cache/tastemap/venv .venv
+    uv sync
 
-Optional, for the `--behavior sgns` comparison only:
-
-    UV_PROJECT_ENVIRONMENT=$HOME/.cache/tastemap/venv uv sync --extra sgns
+That is the whole setup. The site's eslint config ignores `analytics/`, so the
+`.venv` created here does not reach `npm run lint`.
 
 Credentials: the first fetch needs a ListenBrainz user token
 (https://listenbrainz.org/settings/) in the environment variable
