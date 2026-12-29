@@ -448,6 +448,7 @@
     }
   ],
   "meta": {
+    "alpha": 0.65,
     "behavior_method": "sgns",
     "config_hash": "7949858a9209897dc1bcfcbb4b3bcaab63be7c3e5a6a6a2675464b3cd0496ad2",
     "coverage": {
