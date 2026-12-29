@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tastemap import embed, enrich, eras, merge, project, sessions
+from tastemap import embed, enrich, eras, merge, profile, project, sessions
 from tastemap.config import Config
 from tastemap.models import Listen
 
@@ -107,6 +107,50 @@ def make_eras(cfg: Config, data: Dataset) -> dict[str, Any]:
     )
 
 
+def make_profiles(
+    cfg: Config, data: Dataset, emb: embed.Embedding, era_result: dict[str, Any]
+) -> dict[str, Any]:
+    p = cfg.profile
+    features = profile.listen_features(
+        data.listens,
+        data.artist_ids,
+        data.session_ids,
+        timezone=cfg.timezone,
+        discovery_days=p.discovery_days,
+        replay_days=p.replay_days,
+        long_session_min_tracks=p.long_session_min_tracks,
+        night_start_hour=p.night_start_hour,
+        night_end_hour=p.night_end_hour,
+    )
+    usable = emb.has_behavior | emb.has_content
+    vectors = {artist: emb.fused[i] for i, artist in enumerate(emb.ids) if usable[i]}
+    everything = range(len(data.listens))
+
+    weights, t_ref = profile.recency_weights(features.timestamps, p.half_life_days)
+    recent = profile.compute_profile(features, everything, weights, vectors)
+    recent.update(half_life_days=p.half_life_days, t_ref=t_ref)
+
+    era_profiles = []
+    for era in era_result["eras"]:
+        result = profile.compute_profile(features, era["rows"], None, vectors)
+        result["low_confidence"] = result["n_listens"] < p.low_confidence_listens
+        era_profiles.append(result)
+    window_profiles = [
+        profile.compute_profile(features, window.rows, None, vectors)
+        for window in era_result["windows"]
+    ]
+    return {
+        "all_time": profile.compute_profile(features, everything, None, vectors),
+        "recent": recent,
+        "eras": era_profiles,
+        "correlation_eras": profile.axis_correlation([e["values"] for e in era_profiles]),
+        # Not asked for, but with few eras the era matrix is empty; the same
+        # correlation across monthly windows is the usable one.
+        "correlation_windows": profile.axis_correlation([w["values"] for w in window_profiles]),
+        "windows": window_profiles,
+    }
+
+
 _ASCII_SWAPS = {
     0x2018: "'",
     0x2019: "'",
@@ -164,4 +208,28 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
         f"build: {len(era_result['windows'])} windows, {len(era_result['eras'])} eras "
         f"({era_result['method']}): " + ", ".join(e["label"] for e in era_result["eras"])
     )
-    return {"data": data, "embedding": emb, "projection": proj, "eras": era_result}
+    profiles = make_profiles(cfg, data, emb, era_result)
+    write_json(
+        cfg.out_dir / "profiles_report.json",
+        {
+            "all_time": profiles["all_time"],
+            "recent": profiles["recent"],
+            "eras": [
+                {"label": era["label"], **prof}
+                for era, prof in zip(era_result["eras"], profiles["eras"], strict=True)
+            ],
+            "correlation_eras": profiles["correlation_eras"],
+            "correlation_windows": profiles["correlation_windows"],
+        },
+    )
+    print(
+        "build: all_time "
+        + ", ".join(f"{k}={v:.3f}" for k, v in profiles["all_time"]["values"].items())
+    )
+    return {
+        "data": data,
+        "embedding": emb,
+        "projection": proj,
+        "eras": era_result,
+        "profiles": profiles,
+    }
