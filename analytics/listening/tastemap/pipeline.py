@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tastemap import embed, enrich, merge, project, sessions
+from tastemap import embed, enrich, eras, merge, project, sessions
 from tastemap.config import Config
 from tastemap.models import Listen
 
@@ -92,6 +92,21 @@ def make_projection(cfg: Config, data: Dataset, emb: embed.Embedding) -> project
     )
 
 
+def make_eras(cfg: Config, data: Dataset) -> dict[str, Any]:
+    return eras.build_eras(
+        [row.listened_at for row in data.listens],
+        data.artist_ids,
+        artist_tag_weights(data),
+        data.names,
+        timezone=cfg.timezone,
+        min_window_listens=cfg.eras.min_window_listens,
+        top_tags_per_artist=cfg.enrich.top_tags_per_artist,
+        svd_dim=cfg.eras.svd_dim,
+        min_era_windows=cfg.eras.min_era_windows,
+        max_eras=cfg.eras.max_eras,
+    )
+
+
 _ASCII_SWAPS = {
     0x2018: "'",
     0x2019: "'",
@@ -144,4 +159,9 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
         f"build: map has {len(proj.ids)} artists, {len(proj.clusters)} clusters, "
         f"{noise} noise points, {len(proj.skipped)} artists without any vector left off"
     )
-    return {"data": data, "embedding": emb, "projection": proj}
+    era_result = make_eras(cfg, data)
+    print(
+        f"build: {len(era_result['windows'])} windows, {len(era_result['eras'])} eras "
+        f"({era_result['method']}): " + ", ".join(e["label"] for e in era_result["eras"])
+    )
+    return {"data": data, "embedding": emb, "projection": proj, "eras": era_result}
