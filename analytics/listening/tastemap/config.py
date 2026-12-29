@@ -13,7 +13,7 @@ from typing import Any
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.toml"
 USER_ENV = "LISTENBRAINZ_USER"
-TOKEN_ENV = "LISTENBRAINZ_TOKEN"
+TOKEN_ENV = "LISTENBRAINZ_USER_TOKEN"
 
 SECTIONS = (
     "listenbrainz",
