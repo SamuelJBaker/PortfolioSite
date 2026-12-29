@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,12 +56,16 @@ def load_dataset(cfg: Config) -> Dataset:
     )
 
 
-def make_embedding(cfg: Config, data: Dataset, method: str | None = None) -> embed.Embedding:
+# The settings the L1 artifact was built with, kept only so reports can show
+# before and after.
+L1_SETTINGS = {"method": "sppmi", "sppmi_k": 5, "alpha": 0.5, "impute_k": 0}
+
+
+def make_embedding(
+    cfg: Config, data: Dataset, method: str | None = None, **overrides: Any
+) -> embed.Embedding:
     e = cfg.embed
-    return embed.build_embedding(
-        sessions.artist_sequences(data.artist_ids, data.session_ids),
-        data.plays,
-        artist_tag_weights(data),
+    options: dict[str, Any] = dict(
         min_artist_plays=e.min_artist_plays,
         window=e.cooc_window,
         sppmi_k=e.sppmi_shift_k,
@@ -71,6 +76,15 @@ def make_embedding(cfg: Config, data: Dataset, method: str | None = None) -> emb
         sgns_negative=e.sgns_negative,
         sgns_epochs=e.sgns_epochs,
         seed=cfg.seed,
+        impute_k=e.impute_k,
+        tag_sources={aid: info.get("tag_source") for aid, info in data.artists.items()},
+    )
+    options.update(overrides)
+    return embed.build_embedding(
+        sessions.artist_sequences(data.artist_ids, data.session_ids),
+        data.plays,
+        artist_tag_weights(data),
+        **options,
     )
 
 
@@ -193,13 +207,30 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
     (cfg.out_dir / f"neighbors{suffix}.md").write_text(
         ascii_fold(embed.neighbor_markdown(rows)), encoding="utf-8"
     )
+    count = cfg.embed.sanity_neighbors
+    write_json(
+        cfg.out_dir / f"imputation_report{suffix}.json",
+        {
+            "content_source": dict(sorted(Counter(emb.content_source).items())),
+            "new_settings": embed.untagged_neighbor_share(emb, count),
+            # Reference points: what co-listening alone gives, and what the
+            # new settings give with imputation switched off.
+            "new_settings_behavior_only": embed.untagged_neighbor_share(emb, count, "behavior"),
+            "new_settings_without_imputation": embed.untagged_neighbor_share(
+                make_embedding(cfg, data, method, impute_k=0), count
+            ),
+            "l1_settings": embed.untagged_neighbor_share(
+                make_embedding(cfg, data, **L1_SETTINGS), count
+            ),
+        },
+    )
     n_sessions = data.session_ids[-1] + 1 if data.session_ids else 0
     print(
         f"build: {len(data.listens)} listens, {n_sessions} sessions, "
         f"{len(emb.ids)} artists in vocabulary "
-        f"({int((~emb.has_behavior).sum())} without behavior vector, "
-        f"{int((~emb.has_content).sum())} without content vector), "
-        f"behavior={emb.behavior_method}"
+        f"({int((~emb.has_behavior).sum())} without behavior vector; content: "
+        + ", ".join(f"{n} {src}" for src, n in sorted(Counter(emb.content_source).items()))
+        + f"), behavior={emb.behavior_method}, alpha={cfg.embed.alpha}"
     )
     proj = make_projection(cfg, data, emb)
     noise = sum(1 for label in proj.cluster if label == project.NOISE)

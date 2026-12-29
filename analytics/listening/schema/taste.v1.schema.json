@@ -67,7 +67,8 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "id", "name", "plays", "first_listen", "last_listen", "x", "y", "cluster", "top_tags"
+          "id", "name", "plays", "first_listen", "last_listen", "x", "y", "cluster", "top_tags",
+          "content_source"
         ],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
@@ -78,7 +79,8 @@
           "x": { "type": "number", "minimum": -1, "maximum": 1 },
           "y": { "type": "number", "minimum": -1, "maximum": 1 },
           "cluster": { "type": "integer", "minimum": -1 },
-          "top_tags": { "type": "array", "maxItems": 3, "items": { "type": "string" } }
+          "top_tags": { "type": "array", "maxItems": 3, "items": { "type": "string" } },
+          "content_source": { "enum": ["tags", "recording_tags", "imputed", "none"] }
         }
       }
     },

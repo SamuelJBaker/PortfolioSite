@@ -9,7 +9,9 @@ def test_defaults_match_the_spec():
     assert cfg.sessions.session_gap_minutes == 30
     assert cfg.embed.min_artist_plays == 3
     assert (cfg.embed.behavior_dim, cfg.embed.content_dim) == (32, 32)
-    assert cfg.embed.alpha == 0.5
+    assert cfg.embed.alpha == 0.65
+    assert cfg.embed.behavior_method == "sgns" and cfg.embed.sppmi_shift_k == 1
+    assert cfg.embed.impute_k == 10
     assert cfg.project.max_map_artists == 600
     assert cfg.project.min_cluster_size == 8
     assert cfg.eras.min_window_listens == 60

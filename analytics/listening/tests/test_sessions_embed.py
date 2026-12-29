@@ -182,3 +182,73 @@ def test_separate_processes_give_identical_vectors_and_artifact():
         digests.append(done.stderr.strip().split()[-2:])
     assert digests[0] == digests[1] == digests[2]
     assert all(len(part) == 64 for part in digests[0])
+
+
+# -- content imputation (L1.1) ---------------------------------------------------
+
+
+def test_impute_content_hand_case():
+    # Behavior: artist 3 (untagged) sits at 60 degrees from artist 0, 90 from
+    # artist 1, and opposite artist 2.
+    behavior = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.5, np.sqrt(3) / 2]])
+    behavior[3] = [0.6, 0.8]  # cos to a0 = 0.6, a1 = 0.8, a2 = -0.6
+    content = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]])
+    tagged = np.array([True, True, True, False])
+    out, imputed = embed.impute_content(behavior, content, tagged, k=3)
+    # weights max(cos, 0) = 0.6, 0.8, 0 -> mean direction (0.6, 0.8, 0), norm 1
+    assert out[3] == pytest.approx([0.6, 0.8, 0.0])
+    assert imputed.tolist() == [False, False, False, True]
+    assert np.array_equal(out[:3], content[:3])  # tagged rows are never touched
+
+    # k = 1: only the nearest tagged neighbor (artist 1) contributes.
+    out, _ = embed.impute_content(behavior, content, tagged, k=1)
+    assert out[3] == pytest.approx([0.0, 1.0, 0.0])
+
+
+def test_impute_content_leaves_zero_when_no_positive_neighbor():
+    behavior = np.array([[1.0, 0.0], [-1.0, 0.0], [0.0, 0.0]])
+    content = np.array([[1.0, 0.0], [0.0, 0.0], [0.0, 0.0]])
+    tagged = np.array([True, False, False])
+    out, imputed = embed.impute_content(behavior, content, tagged, k=10)
+    assert np.array_equal(out, content)  # cosine -1 -> weight 0; no behavior -> skipped
+    assert not imputed.any()
+    out, imputed = embed.impute_content(behavior, content, tagged, k=0)
+    assert not imputed.any()
+
+
+def test_untagged_donors_are_never_used():
+    behavior = np.array([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    content = np.array([[0.0, 0.0], [0.0, 0.0], [0.0, 1.0]])
+    tagged = np.array([False, False, True])
+    out, imputed = embed.impute_content(behavior, content, tagged, k=10)
+    # Rows 0 and 1 are identical in behavior but may only borrow from row 2,
+    # which is orthogonal to them: nothing to borrow.
+    assert not imputed.any() and np.array_equal(out, content)
+
+
+def test_content_source_labels_and_alpha():
+    seqs, plays, tags = _toy()
+    emb = embed.build_embedding(
+        seqs, plays, tags, min_artist_plays=3, window=5, sppmi_k=1, behavior_dim=4,
+        content_dim=4, alpha=0.65, method="sppmi", impute_k=10,
+        tag_sources={"a": "artist", "b": "recordings", "c": "artist", "e": "artist"},
+    )  # fmt: skip
+    source = dict(zip(emb.ids, emb.content_source, strict=True))
+    assert source == {"a": "tags", "b": "recording_tags", "c": "tags", "d": "imputed", "e": "tags"}
+    index = emb.index()
+    assert emb.has_content[index["d"]] and emb.untagged.tolist() == [
+        False,
+        False,
+        False,
+        True,
+        False,
+    ]
+    assert np.linalg.norm(emb.content[index["d"]]) == pytest.approx(1.0)
+    # Fully populated rows have unit norm: alpha + (1 - alpha) = 1.
+    assert np.linalg.norm(emb.fused[index["a"]]) == pytest.approx(1.0)
+    assert np.linalg.norm(emb.fused[index["a"]][:4]) == pytest.approx(np.sqrt(0.65))
+
+    share = embed.untagged_neighbor_share(emb, 2)
+    assert share["untagged"] == 1 and share["vocabulary"] == 5
+    assert share["untagged_share_of_vocabulary"] == pytest.approx(0.2)
+    assert share["mean_untagged_share_of_neighbors"] == 0.0  # its neighbors are all tagged

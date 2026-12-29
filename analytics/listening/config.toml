@@ -55,7 +55,10 @@ sppmi_shift_k = 1
 behavior_dim = 32
 content_dim = 32
 # Fusion weight: z = concat(sqrt(alpha) * behavior, sqrt(1 - alpha) * content).
-alpha = 0.5
+alpha = 0.65
+# Untagged artists borrow a content vector from this many behavioral
+# neighbors that do have tags. 0 disables imputation.
+impute_k = 10
 sgns_epochs = 50
 sgns_negative = 5
 # Rows and columns of the neighbor sanity table.
