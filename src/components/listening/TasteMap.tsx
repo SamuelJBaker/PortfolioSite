@@ -161,9 +161,10 @@ export function TasteMap({
     );
     const ranked = [...visible].sort((a, b) => b.plays - a.plays || a.artist.id.localeCompare(b.artist.id));
     const limit = compact ? 6 : 12;
-    // Offer a few more than the limit: some will not find a free spot.
+    // Only the top `limit` by current size are offered; one that cannot be
+    // placed without overlap is skipped, not replaced by a smaller artist.
     const candidates: LabelCandidate[] = ranked
-      .slice(0, limit * 2)
+      .slice(0, limit)
       .map((d) => ({ id: d.artist.id, text: d.artist.name, x: d.x, y: d.y, r: d.r }));
     return placeLabels(candidates, { limit, width: size, height });
   }, [dots, size, height, compact]);
