@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tastemap import embed, enrich, eras, merge, profile, project, sessions
+from tastemap import embed, enrich, eras, export, merge, profile, project, sessions
 from tastemap.config import Config
 from tastemap.models import Listen
 
@@ -178,7 +178,10 @@ def write_json(path: Path, value: Any) -> None:
 
 
 def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
-    data = load_dataset(cfg)
+    enrichment = enrich.load_enrichment(cfg)
+    data = make_dataset(
+        merge.read_table(table_path(cfg)), enrichment, cfg.sessions.session_gap_minutes
+    )
     emb = make_embedding(cfg, data, method)
 
     rows = embed.neighbor_table(
@@ -226,10 +229,23 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
         "build: all_time "
         + ", ".join(f"{k}={v:.3f}" for k, v in profiles["all_time"]["values"].items())
     )
-    return {
+    results = {
         "data": data,
         "embedding": emb,
         "projection": proj,
         "eras": era_result,
         "profiles": profiles,
     }
+    # The published artifact is always the configured method; --behavior sgns
+    # is a comparison run and must not overwrite it.
+    if emb.behavior_method == cfg.embed.behavior_method:
+        coverage = enrich.coverage_report(data.listens, enrichment)
+        report = export.export(cfg, results, coverage)
+        results["export"] = report
+        print(
+            f"build: wrote {report['path']} ({report['bytes']} bytes, "
+            f"sha256 {report['sha256'][:16]}..., schema valid)"
+        )
+    else:
+        print("build: comparison run; taste.v1.json not written")
+    return results
