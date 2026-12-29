@@ -98,6 +98,7 @@ def build_document(
         last[artist] = listen.listened_at
     plays = data.plays
     on_map = set(proj.ids)
+    source = dict(zip(emb.ids, emb.content_source, strict=True))
 
     artists = [
         {
@@ -110,6 +111,7 @@ def build_document(
             "y": proj.xy[i, 1],
             "cluster": proj.cluster[i],
             "top_tags": [tag["tag"] for tag in data.artists[artist]["tags"][:3]],
+            "content_source": source[artist],
         }
         for i, artist in enumerate(proj.ids)
     ]
