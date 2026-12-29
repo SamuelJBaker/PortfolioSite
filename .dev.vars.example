@@ -1,3 +1,2 @@
 # Copy to .dev.vars for local development. Never commit .dev.vars.
-LASTFM_API_KEY=
-LASTFM_USER=
+LISTENBRAINZ_USER=

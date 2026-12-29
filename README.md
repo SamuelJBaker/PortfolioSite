@@ -13,7 +13,7 @@ Tailwind CSS 4, on Cloudflare Workers via OpenNext. Analytics in D1 and KV.
 Push to `main`; Cloudflare builds and deploys automatically.
 
 ## Secrets
-`LASTFM_API_KEY`, `LASTFM_USER` as Worker secrets, or in `.dev.vars` locally
+`LISTENBRAINZ_USER` as a Worker secret or var, or in `.dev.vars` locally
 (see `.dev.vars.example`). Bindings: `ANALYTICS_DB` (D1), `ANALYTICS_KV` (KV).
 
 ## Admin auth

@@ -1,54 +1,63 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
-type LastFmImage = { ["#text"]?: string; size?: string };
-type LastFmTrack = {
-  name?: string;
-  url?: string;
-  artist?: { ["#text"]?: string } | string;
-  album?: { ["#text"]?: string } | string;
-  image?: LastFmImage[];
-  ["@attr"]?: { nowplaying?: string };
-  date?: { uts?: string };
+type ListenBrainzListen = {
+  listened_at?: number;
+  track_metadata?: {
+    track_name?: string;
+    artist_name?: string;
+    release_name?: string;
+    additional_info?: { origin_url?: string };
+    mbid_mapping?: {
+      recording_mbid?: string;
+      caa_id?: number;
+      caa_release_mbid?: string;
+    };
+  };
 };
 
-function pickLargestImage(images?: LastFmImage[]) {
-  if (!images?.length) return undefined;
-  const sorted = [...images].sort(
-    (a, b) => (a["#text"]?.length ?? 0) - (b["#text"]?.length ?? 0)
-  );
-  const url = sorted[sorted.length - 1]?.["#text"];
-  return url || undefined;
-}
-
-function asArray<T>(v: T | T[] | undefined): T[] {
-  if (!v) return [];
-  return Array.isArray(v) ? v : [v];
-}
+type ListenBrainzResponse = {
+  payload?: { listens?: ListenBrainzListen[] };
+};
 
 interface CloudflareEnv {
-  LASTFM_API_KEY?: string;
-  LASTFM_USER?: string;
+  LISTENBRAINZ_USER?: string;
 }
 
-// Upstream budget per Last.fm call; the client polls every 15 s.
+const API_ROOT = "https://api.listenbrainz.org/1/user";
+const USER_AGENT = "samueljbaker.dev/1.0 (+https://samueljbaker.dev)";
+
+// Upstream budget per ListenBrainz call; the client polls every 15 s.
 const UPSTREAM_TIMEOUT_MS = 4_000;
 
-async function readSecrets(): Promise<{ apiKey?: string; user?: string }> {
+async function readUser(): Promise<string | undefined> {
   try {
     const ctx = await getCloudflareContext({ async: true });
     const env = ctx.env as unknown as CloudflareEnv;
-    if (env.LASTFM_API_KEY && env.LASTFM_USER) {
-      return { apiKey: env.LASTFM_API_KEY, user: env.LASTFM_USER };
-    }
+    if (env.LISTENBRAINZ_USER) return env.LISTENBRAINZ_USER;
   } catch {
     // No Cloudflare context (plain next start); fall through to process.env.
   }
   // Dev fallback only: .env* under next dev.
-  return { apiKey: process.env.LASTFM_API_KEY, user: process.env.LASTFM_USER };
+  return process.env.LISTENBRAINZ_USER;
+}
+
+// Returns the first listen (if any) on success, or the upstream status on a non-OK response.
+async function fetchFirstListen(
+  user: string,
+  path: string
+): Promise<{ ok: true; listen?: ListenBrainzListen } | { ok: false; status: number }> {
+  const res = await fetch(`${API_ROOT}/${encodeURIComponent(user)}/${path}`, {
+    cache: "no-store",
+    headers: { "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!res.ok) return { ok: false, status: res.status };
+  const json = (await res.json()) as ListenBrainzResponse;
+  return { ok: true, listen: json?.payload?.listens?.[0] };
 }
 
 export async function GET() {
-  const { apiKey, user } = await readSecrets();
+  const user = await readUser();
 
   const cacheHeaders = {
     // Cloudflare cache (s-maxage) for 5s, allow serving stale while revalidating for 30s
@@ -57,92 +66,64 @@ export async function GET() {
   // Failures must not be cached at the edge (F38).
   const errorHeaders = { "Cache-Control": "no-store" };
 
-  if (!apiKey || !user) {
+  if (!user) {
     return Response.json(
-      { ok: false, error: "Missing LASTFM_API_KEY or LASTFM_USER." },
+      { ok: false, error: "Missing LISTENBRAINZ_USER." },
       { status: 500, headers: errorHeaders }
     );
   }
 
-  const url = new URL("https://ws.audioscrobbler.com/2.0/");
-  url.searchParams.set("method", "user.getrecenttracks");
-  url.searchParams.set("user", user);
-  url.searchParams.set("api_key", apiKey);
-  url.searchParams.set("format", "json");
-  url.searchParams.set("limit", "1");
-
   try {
-    const res = await fetch(url.toString(), {
-      cache: "no-store",
-      headers: { "User-Agent": "samueljbaker.dev (Last.fm now-playing)" },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
+    let isPlaying = true;
+    let result = await fetchFirstListen(user, "playing-now");
+    if (result.ok && !result.listen) {
+      isPlaying = false;
+      result = await fetchFirstListen(user, "listens?count=1");
+    }
 
-    if (!res.ok) {
+    if (!result.ok) {
       return Response.json(
-        { ok: false, error: `Last.fm HTTP ${res.status}` },
+        { ok: false, error: `ListenBrainz HTTP ${result.status}` },
         { status: 502, headers: errorHeaders }
       );
     }
 
-    const json = (await res.json()) as any;
-
-    const track = asArray<LastFmTrack>(json?.recenttracks?.track)[0];
-    if (!track?.name) {
+    const listen = result.listen;
+    const meta = listen?.track_metadata;
+    if (!meta?.track_name) {
       return Response.json(
         { ok: true, isPlaying: false },
         { status: 200, headers: cacheHeaders }
-     ); 
+      );
     }
 
-    const isPlaying = track?.["@attr"]?.nowplaying === "true";
-    const title = track.name ?? "";
-    const artist =
-      typeof track.artist === "string"
-        ? track.artist
-        : track.artist?.["#text"] ?? "";
-    const album =
-      typeof track.album === "string" ? track.album : track.album?.["#text"] ?? "";
-    const trackUrl = track.url ?? "";
-    let imageUrl = pickLargestImage(track.image);
-
-    if (!imageUrl && title && artist) {
-      const infoUrl = new URL("https://ws.audioscrobbler.com/2.0/");
-      infoUrl.searchParams.set("method", "track.getInfo");
-      infoUrl.searchParams.set("api_key", apiKey);
-      infoUrl.searchParams.set("artist", artist);
-      infoUrl.searchParams.set("track", title);
-      infoUrl.searchParams.set("autocorrect", "1");
-      infoUrl.searchParams.set("format", "json");
-
-      const infoRes = await fetch(infoUrl.toString(), {
-        cache: "no-store",
-        headers: { "User-Agent": "samueljbaker.dev (Last.fm now-playing)" },
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      });
-
-      if (infoRes.ok) {
-        const infoJson = (await infoRes.json()) as any;
-        imageUrl = pickLargestImage(infoJson?.track?.album?.image) ?? imageUrl;
-      }
-    }
+    const mapping = meta.mbid_mapping;
+    const trackUrl =
+      meta.additional_info?.origin_url ||
+      (mapping?.recording_mbid
+        ? `https://musicbrainz.org/recording/${mapping.recording_mbid}`
+        : `https://listenbrainz.org/user/${encodeURIComponent(user)}/`);
+    const imageUrl =
+      mapping?.caa_release_mbid && mapping.caa_id
+        ? `https://coverartarchive.org/release/${mapping.caa_release_mbid}/${mapping.caa_id}-250.jpg`
+        : undefined;
 
     return Response.json(
       {
         ok: true,
         isPlaying,
-        title,
-        artist,
-        album,
+        title: meta.track_name,
+        artist: meta.artist_name ?? "",
+        album: meta.release_name ?? "",
         trackUrl,
         imageUrl,
-        playedAtUts: track?.date?.uts ? Number(track.date.uts) : undefined,
+        playedAtUts: isPlaying ? undefined : listen?.listened_at,
       },
       { status: 200, headers: cacheHeaders }
     );
   } catch {
     return Response.json(
-      { ok: false, error: "Failed to reach Last.fm." },
+      { ok: false, error: "Failed to reach ListenBrainz." },
       { status: 502, headers: errorHeaders }
     );
   }
