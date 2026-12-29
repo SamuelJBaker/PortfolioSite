@@ -1,0 +1,123 @@
+"""The offline build: sessions through export. No network access.
+
+Reads out/listens.sqlite and out/enrichment.json (written by the fetch and
+enrich stages) and derives everything else.
+"""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from tastemap import embed, enrich, merge, sessions
+from tastemap.config import Config
+from tastemap.models import Listen
+
+
+@dataclass(frozen=True)
+class Dataset:
+    listens: list[Listen]  # ascending by listened_at
+    artist_ids: list[str]  # lead artist id per listen
+    session_ids: list[int]  # session index per listen
+    artists: dict[str, Any]  # enrichment: id -> {name, mbid, plays, tags, tag_source}
+
+    @property
+    def plays(self) -> dict[str, int]:
+        return embed.play_counts(self.artist_ids)
+
+    @property
+    def names(self) -> dict[str, str]:
+        return {artist_id: info["name"] for artist_id, info in self.artists.items()}
+
+
+def table_path(cfg: Config) -> Path:
+    return cfg.out_dir / "listens.sqlite"
+
+
+def make_dataset(listens: list[Listen], enrichment: dict[str, Any], gap_minutes: float) -> Dataset:
+    listens = sorted(listens, key=merge.sort_key)
+    return Dataset(
+        listens=listens,
+        artist_ids=enrich.artist_ids(listens, enrichment),
+        session_ids=sessions.split_sessions([row.listened_at for row in listens], gap_minutes),
+        artists=enrichment["artists"],
+    )
+
+
+def load_dataset(cfg: Config) -> Dataset:
+    return make_dataset(
+        merge.read_table(table_path(cfg)),
+        enrich.load_enrichment(cfg),
+        cfg.sessions.session_gap_minutes,
+    )
+
+
+def make_embedding(cfg: Config, data: Dataset, method: str | None = None) -> embed.Embedding:
+    e = cfg.embed
+    return embed.build_embedding(
+        sessions.artist_sequences(data.artist_ids, data.session_ids),
+        data.plays,
+        {aid: embed.tag_weights(info["tags"]) for aid, info in data.artists.items()},
+        min_artist_plays=e.min_artist_plays,
+        window=e.cooc_window,
+        sppmi_k=e.sppmi_k,
+        behavior_dim=e.behavior_dim,
+        content_dim=e.content_dim,
+        alpha=e.alpha,
+        method=method or e.behavior_method,
+        sgns_negative=e.sgns_negative,
+        sgns_epochs=e.sgns_epochs,
+        seed=cfg.seed,
+    )
+
+
+_ASCII_SWAPS = {
+    0x2018: "'",
+    0x2019: "'",
+    0x201C: '"',
+    0x201D: '"',
+    0x2010: "-",
+    0x2011: "-",
+    0x2013: "-",
+    0x2014: "-",
+    0x00D8: "O",
+    0x00F8: "o",
+    0x00DF: "ss",
+}
+
+
+def ascii_fold(text: str) -> str:
+    """Best-effort ASCII for docs (the repo's docs are ASCII-only)."""
+    folded = unicodedata.normalize("NFKD", text.translate(_ASCII_SWAPS))
+    return "".join(ch if ord(ch) < 128 else "?" for ch in folded if not unicodedata.combining(ch))
+
+
+def write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
+    data = load_dataset(cfg)
+    emb = make_embedding(cfg, data, method)
+
+    rows = embed.neighbor_table(
+        emb, data.names, data.plays, cfg.embed.sanity_top_artists, cfg.embed.sanity_neighbors
+    )
+    suffix = "" if emb.behavior_method == "sppmi" else f".{emb.behavior_method}"
+    write_json(cfg.out_dir / f"neighbors{suffix}.json", rows)
+    (cfg.out_dir / f"neighbors{suffix}.md").write_text(
+        ascii_fold(embed.neighbor_markdown(rows)), encoding="utf-8"
+    )
+    n_sessions = data.session_ids[-1] + 1 if data.session_ids else 0
+    print(
+        f"build: {len(data.listens)} listens, {n_sessions} sessions, "
+        f"{len(emb.ids)} artists in vocabulary "
+        f"({int((~emb.has_behavior).sum())} without behavior vector, "
+        f"{int((~emb.has_content).sum())} without content vector), "
+        f"behavior={emb.behavior_method}"
+    )
+    return {"data": data, "embedding": emb}
