@@ -21,6 +21,7 @@ const eslintConfig = [
       "build/**",
       "next-env.d.ts",
       "cloudflare-env.d.ts",
+      "analytics/**",
     ],
   },
   // Lint baseline: pre-existing violations left in place during phase 0.

@@ -1,0 +1,119 @@
+# tastemap configuration. Every tunable of the pipeline lives here.
+# The sha256 of the parsed content is written to meta.config_hash.
+
+# One integer seed drives every stochastic stage.
+seed = 20261229
+# Calendar windows and night hours are evaluated in this timezone.
+timezone = "America/New_York"
+
+[listenbrainz]
+# Public username. The environment variable LISTENBRAINZ_USER overrides it.
+# The user token for the export API is read from LISTENBRAINZ_USER_TOKEN
+# (environment, else the repo .dev.vars); it never goes in this file.
+user = "Bobcat908"
+user_agent = "tastemap/0.1 ( https://samueljbaker.dev )"
+# Minimum seconds between requests, per host.
+min_interval_listenbrainz = 1.0
+min_interval_musicbrainz = 1.0
+# Listens per page for incremental refresh (API max 1000).
+page_size = 1000
+# Artist MBIDs per metadata request.
+artist_batch_size = 50
+# Recording MBIDs per POST /1/metadata/recording/ (API max 1000).
+recording_batch_size = 200
+# Export polling: first delay and ceiling, in seconds.
+export_poll_initial = 30
+export_poll_max = 120
+
+[spotify]
+# Streams shorter than this are kept for skip statistics only.
+min_ms_played = 30000
+
+[merge]
+# A ListenBrainz listen and a Spotify stream are the same play when artist and
+# track match and the start times differ by at most this many seconds.
+# UNVALIDATED until a real Spotify export arrives.
+tolerance_seconds = 120
+
+[enrich]
+# Tags without a genre_mbid are kept only at this count or higher.
+min_tag_count = 2
+# Tags per artist used for era distributions.
+top_tags_per_artist = 10
+
+[sessions]
+session_gap_minutes = 30
+
+[embed]
+min_artist_plays = 3
+# "sgns" (default: gensim skip-gram with negative sampling) or "sppmi"
+# (shifted positive PMI + SVD, the alternative).
+behavior_method = "sgns"
+cooc_window = 5
+# PMI shift for the sppmi alternative is log(sppmi_shift_k); 1 means no shift.
+sppmi_shift_k = 1
+behavior_dim = 32
+content_dim = 32
+# Fusion weight: z = concat(sqrt(alpha) * behavior, sqrt(1 - alpha) * content).
+alpha = 0.8
+# Untagged artists borrow a content vector from this many behavioral
+# neighbors that do have tags. 0 disables imputation.
+impute_k = 10
+sgns_epochs = 50
+sgns_negative = 5
+# Rows and columns of the neighbor sanity table.
+sanity_top_artists = 20
+sanity_neighbors = 8
+
+[project]
+max_map_artists = 600
+tsne_max_perplexity = 30
+# HDBSCAN on the fused vectors. Chosen from the grid in out/cluster_grid.json:
+# among settings with 5 to 8 clusters the one with the most clusters (then
+# fewest noise, larger min_cluster_size, smaller min_samples), skipping any
+# whose clusters share a tag label.
+min_cluster_size = 8
+min_samples = 1
+# Grid reported on every build, for retuning.
+grid_min_cluster_sizes = [5, 8, 12]
+grid_min_samples = [1, 2, 3]
+# Noise artists join a cluster by vote of this many nearest core artists.
+attach_k = 5
+cluster_label_tags = 3
+
+[eras]
+min_window_listens = 60
+max_eras = 12
+min_era_windows = 2
+svd_dim = 8
+
+[profile]
+half_life_days = 90
+# Lookbacks, also used as burn-in: discovery ignores listens in the first
+# discovery_lookback_days of the history, replay those in the first
+# replay_lookback_days.
+discovery_lookback_days = 30
+replay_lookback_days = 7
+# Below this many eligible listens, discovery or replay is null for a profile.
+min_eligible_listens = 150
+long_session_min_tracks = 10
+# Night is [night_start_hour, 24) plus [0, night_end_hour), local time.
+night_start_hour = 22
+night_end_hour = 4
+low_confidence_listens = 150
+
+[export]
+float_decimals = 4
+max_bytes = 300000
+
+[preview]
+label_top_artists = 40
+# Where the PNGs are copied for review, relative to this file. Development
+# docs live outside the repo, next to it. Empty string: no copy.
+docs_dir = "../../../docs/listening-l2"
+background = "#0a0a0d"
+text = "#d4d4d4"
+muted = "#a3a3a3"
+accent = "#d4af5a"
+cool = "#c9d4f0"
+lines = "#262626"

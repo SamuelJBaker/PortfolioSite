@@ -4,6 +4,7 @@ import * as React from "react";
 import { classNames } from "../../lib/classNames";
 import { ExternalLinkIcon } from "../icons";
 import { NowCard } from "./NowCard";
+import { NowTaste } from "./NowTaste";
 
 const NOW_LISTENING_FALLBACK = "Spotify now playing unavailable.";
 
@@ -73,7 +74,13 @@ export function NowListening() {
   return (
     <NowCard
       title="What I am listening to"
-      footer={<p className="mt-3 text-xs text-neutral-500">Powered by Spotify.</p>}
+      footer={
+        <>
+          {/* Renders nothing unless the listening summary loads. */}
+          <NowTaste />
+          <p className="mt-3 text-xs text-neutral-500">Powered by Spotify.</p>
+        </>
+      }
     >
       <div className="mt-2 flex items-start gap-3 text-sm text-body">
         <div className="h-12 w-12 overflow-hidden rounded-xl border border-line bg-neutral-950/40">
