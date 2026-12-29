@@ -5,7 +5,7 @@
   "description": "Listening analytics artifact for the /listening page. Timestamps are UTC seconds; dates are YYYY-MM-DD in meta.timezone; floats carry 4 decimals.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["meta", "axes", "artists", "clusters", "eras", "profiles", "drift"],
+  "required": ["meta", "axes", "artists", "clusters", "eras", "windows", "profiles", "drift"],
   "properties": {
     "meta": {
       "type": "object",
@@ -53,11 +53,13 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["key", "label", "description"],
+        "required": ["key", "label", "description", "display_min", "display_max"],
         "properties": {
           "key": { "$ref": "#/$defs/axisKey" },
           "label": { "type": "string", "minLength": 1 },
-          "description": { "type": "string", "minLength": 1 }
+          "description": { "type": "string", "minLength": 1 },
+          "display_min": { "type": "number", "minimum": 0, "maximum": 1 },
+          "display_max": { "type": "number", "minimum": 0, "maximum": 1 }
         }
       }
     },
@@ -111,7 +113,7 @@
         "additionalProperties": false,
         "required": [
           "id", "start", "end", "label", "n_listens", "low_confidence", "values",
-          "top_artists", "top_tags", "artist_plays"
+          "top_artists", "top_tags"
         ],
         "properties": {
           "id": { "type": "string", "pattern": "^era-[0-9]{2}$" },
@@ -121,25 +123,34 @@
           "n_listens": { "type": "integer", "minimum": 0 },
           "low_confidence": { "type": "boolean" },
           "values": { "$ref": "#/$defs/axisValues" },
-          "top_artists": {
-            "type": "array",
-            "maxItems": 5,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["id", "name", "plays"],
-              "properties": {
-                "id": { "type": "string" },
-                "name": { "type": "string" },
-                "plays": { "type": "integer", "minimum": 1 }
-              }
-            }
-          },
+          "top_artists": { "$ref": "#/$defs/topArtists" },
           "top_tags": { "type": "array", "maxItems": 5, "items": { "type": "string" } },
-          "artist_plays": {
-            "type": "object",
-            "additionalProperties": { "type": "integer", "minimum": 1 }
-          }
+          "artist_plays": { "$ref": "#/$defs/artistPlays" }
+        }
+      }
+    },
+    "windows": {
+      "description": "Monthly windows, oldest first; the scrubber steps through these.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id", "start", "end", "era_id", "n_listens", "low_confidence", "values",
+          "top_artists", "top_tags", "artist_plays"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$" },
+          "start": { "$ref": "#/$defs/date" },
+          "end": { "$ref": "#/$defs/date" },
+          "era_id": { "type": "string", "pattern": "^era-[0-9]{2}$" },
+          "n_listens": { "type": "integer", "minimum": 0 },
+          "low_confidence": { "type": "boolean" },
+          "values": { "$ref": "#/$defs/axisValues" },
+          "top_artists": { "$ref": "#/$defs/topArtists" },
+          "top_tags": { "type": "array", "maxItems": 5, "items": { "type": "string" } },
+          "artist_plays": { "$ref": "#/$defs/artistPlays" }
         }
       }
     },
@@ -181,10 +192,11 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["start", "jsd"],
+            "required": ["start", "jsd_tags", "jsd_artists"],
             "properties": {
               "start": { "$ref": "#/$defs/date" },
-              "jsd": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+              "jsd_tags": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+              "jsd_artists": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
             }
           }
         }
@@ -192,6 +204,25 @@
     }
   },
   "$defs": {
+    "topArtists": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "plays"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "plays": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "artistPlays": {
+      "description": "Plays per artist id, for artists on the map only.",
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
     "timestamp": { "type": "integer", "minimum": 0 },
     "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
     "percent": { "type": "number", "minimum": 0, "maximum": 100 },

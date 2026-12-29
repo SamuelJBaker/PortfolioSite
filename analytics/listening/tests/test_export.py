@@ -72,10 +72,31 @@ def test_build_output_matches_the_contract(synthetic_cfg):
     )
     assert all(a["top_tags"] == [] for a in doc["artists"] if a["content_source"] == "imputed")
     assert sum(era["n_listens"] for era in doc["eras"]) == doc["meta"]["listen_count"]
+    on_map = {artist["id"] for artist in doc["artists"]}
+    assert sum(w["n_listens"] for w in doc["windows"]) == doc["meta"]["listen_count"]
+    era_ids = {era["id"] for era in doc["eras"]}
+    for window in doc["windows"]:
+        assert window["era_id"] in era_ids and set(window["artist_plays"]) <= on_map
+        assert sum(window["artist_plays"].values()) <= window["n_listens"]
     for era in doc["eras"]:
-        assert sum(era["artist_plays"].values()) == era["n_listens"]
+        inside = [w for w in doc["windows"] if w["era_id"] == era["id"]]
+        assert era["n_listens"] == sum(w["n_listens"] for w in inside)
+        summed = {}
+        for window in inside:
+            for artist, plays in window["artist_plays"].items():
+                summed[artist] = summed.get(artist, 0) + plays
+        assert era["artist_plays"] == summed  # an era is the sum of its windows
+    for axis in doc["axes"]:
+        shown = [w["values"][axis["key"]] for w in doc["windows"]]
+        shown += [doc["profiles"][name]["values"][axis["key"]] for name in ("all_time", "recent")]
+        assert (axis["display_min"], axis["display_max"]) == profile.display_range(shown)
+        known = [v for v in shown if v is not None]
+        assert axis["display_min"] <= min(known) and max(known) <= axis["display_max"]
+    assert set(doc["drift"]["windows"][0]) == {"start", "jsd_tags", "jsd_artists"}
+    assert [w["start"] for w in doc["drift"]["windows"]] == [w["start"] for w in doc["windows"]]
     assert doc["profiles"]["recent"]["t_ref"] == doc["meta"]["last_listen"]
-    assert doc["drift"]["windows"][0]["jsd"] is None
+    assert doc["drift"]["windows"][0]["jsd_tags"] is None
+    assert doc["drift"]["windows"][0]["jsd_artists"] is None
     # No wall-clock or float noise: every float has at most 4 decimals.
     text = path.read_text(encoding="ascii")
     assert text.endswith("\n") and text.count("\n") == 1
@@ -116,16 +137,26 @@ def test_seed_is_recorded_and_only_moves_what_depends_on_it(tmp_path):
             )
 
 
-def test_oversized_export_trims_artist_plays_to_the_map(synthetic_cfg):
+def test_oversized_export_drops_era_artist_plays_first(synthetic_cfg):
     synthetic_cfg.export.max_bytes = 2000
-    synthetic_cfg.embed.min_artist_plays = 25  # leaves rarely played artists off the map
     results = pipeline.build(synthetic_cfg)
     report = results["export"]
-    assert report["artist_plays_trimmed_to_map"] and report["bytes"] < report["bytes_untrimmed"]
-    assert report["over_target"]  # still reported honestly when trimming is not enough
+    assert report["era_artist_plays_dropped"] and report["bytes"] < report["bytes_untrimmed"]
+    assert report["over_target"]  # still reported honestly when that is not enough
+    assert sum(report["bytes_by_section"].values()) < report["bytes"]
+    doc = json.loads((synthetic_cfg.out_dir / "taste.v1.json").read_bytes())
+    assert all("artist_plays" not in era for era in doc["eras"])
+    assert all("artist_plays" in window for window in doc["windows"])
+    export.validate(doc)
+
+
+def test_window_artist_plays_hold_map_artists_only(synthetic_cfg):
+    synthetic_cfg.embed.min_artist_plays = 25  # leaves rarely played artists off the map
+    pipeline.build(synthetic_cfg)
     doc = json.loads((synthetic_cfg.out_dir / "taste.v1.json").read_bytes())
     on_map = {artist["id"] for artist in doc["artists"]}
-    assert all(set(era["artist_plays"]) <= on_map for era in doc["eras"])
+    assert any(sum(w["artist_plays"].values()) < w["n_listens"] for w in doc["windows"])
+    assert all(set(w["artist_plays"]) <= on_map for w in doc["windows"])
 
 
 def test_comparison_run_does_not_overwrite_the_artifact(synthetic_cfg):

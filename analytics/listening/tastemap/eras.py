@@ -100,12 +100,31 @@ def jsd(p: Tags, q: Tags) -> float | None:
     return max(0.0, total)
 
 
-def drift_series(windows: Sequence[Window], distributions: Sequence[Tags]) -> list[dict[str, Any]]:
-    """d_t = JSD(p_t, p_{t-1}); the first window has no predecessor."""
+def artist_distribution(rows: Sequence[int], artist_ids: Sequence[str]) -> Tags:
+    """Play shares over all artists heard in the window."""
+    counts = Counter(artist_ids[row] for row in rows)
+    total = sum(counts.values())
+    return {artist: count / total for artist, count in counts.items()} if total else {}
+
+
+def drift_series(
+    windows: Sequence[Window],
+    tag_distributions: Sequence[Tags],
+    artist_distributions: Sequence[Tags],
+) -> list[dict[str, Any]]:
+    """JSD to the previous window, at tag level and at artist level. The
+    first window has no predecessor."""
     series = []
     for i, window in enumerate(windows):
-        value = jsd(distributions[i], distributions[i - 1]) if i > 0 else None
-        series.append({"start": window.start, "jsd": value})
+        series.append(
+            {
+                "start": window.start,
+                "jsd_tags": jsd(tag_distributions[i], tag_distributions[i - 1]) if i else None,
+                "jsd_artists": (
+                    jsd(artist_distributions[i], artist_distributions[i - 1]) if i else None
+                ),
+            }
+        )
     return series
 
 
@@ -185,37 +204,57 @@ def build_eras(
     if len(ends) < 2:
         ends, penalty, method = calendar_year_eras(windows), None, "calendar_year"
 
-    eras = []
-    start = 0
-    for number, end in enumerate(ends, start=1):
-        span = windows[start:end]
-        rows = [row for window in span for row in window.rows]
+    def summarize(rows: Sequence[int]) -> dict[str, Any]:
         plays = Counter(artist_ids[row] for row in rows)
         top_artists = sorted(plays.items(), key=lambda item: (-item[1], item[0]))[:5]
         dist = tag_distribution(rows, artist_ids, vectors)
         top_tags = sorted(dist.items(), key=lambda item: (-item[1], item[0]))[:5]
+        return {
+            "n_listens": len(rows),
+            "rows": list(rows),
+            "top_artists": [
+                {"id": artist, "name": names[artist], "plays": count}
+                for artist, count in top_artists
+            ],
+            "top_tags": [tag for tag, _weight in top_tags],
+            "artist_plays": dict(plays),
+        }
+
+    eras = []
+    era_of_window: list[str] = []
+    start = 0
+    for number, end in enumerate(ends, start=1):
+        span = windows[start:end]
+        era_id = f"era-{number:02d}"
+        era_of_window.extend([era_id] * len(span))
         eras.append(
             {
-                "id": f"era-{number:02d}",
+                "id": era_id,
                 "start": span[0].start,
                 "end": span[-1].end,
                 "label": f"{span[0].months[0]} to {span[-1].months[-1]}",
-                "n_listens": len(rows),
-                "rows": rows,
                 "windows": [start, end],
-                "top_artists": [
-                    {"id": artist, "name": names[artist], "plays": count}
-                    for artist, count in top_artists
-                ],
-                "top_tags": [tag for tag, _weight in top_tags],
-                "artist_plays": dict(plays),
+                **summarize([row for window in span for row in window.rows]),
             }
         )
         start = end
+
+    window_info = [
+        {
+            "id": window.months[0],
+            "start": window.start,
+            "end": window.end,
+            "era_id": era_of_window[i],
+            **summarize(window.rows),
+        }
+        for i, window in enumerate(windows)
+    ]
+    artist_distributions = [artist_distribution(w.rows, artist_ids) for w in windows]
     return {
         "method": method,
         "penalty": penalty,
         "windows": windows,
-        "drift": drift_series(windows, distributions),
+        "window_info": window_info,
+        "drift": drift_series(windows, distributions, artist_distributions),
         "eras": eras,
     }

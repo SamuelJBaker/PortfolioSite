@@ -267,3 +267,32 @@ def test_axis_correlation_skips_null_values_pairwise():
     rows[1]["discovery"] = None  # two left: undefined
     assert profile.axis_correlation(rows)["discovery"]["breadth"] is None
     assert profile.axis_correlation(rows)["breadth"]["replay"] == pytest.approx(1.0)
+
+
+# -- display range (L1.1) --------------------------------------------------------
+
+
+def test_display_range_pads_15_percent_and_rounds_outward():
+    # span 0.20 -> pad 0.03 -> [0.37, 0.63]
+    assert profile.display_range([0.40, 0.60, 0.50, None]) == (0.37, 0.63)
+    # span 0.21 -> pad 0.0315 -> [0.3685, 0.6415] -> outward to 2 decimals
+    assert profile.display_range([0.40, 0.61]) == (0.36, 0.65)
+
+
+def test_display_range_minimum_span_is_centered():
+    # span 0.02 -> padded [0.497, 0.523] is under 0.10 -> midpoint 0.51 +- 0.05
+    assert profile.display_range([0.50, 0.52]) == (0.46, 0.56)
+    assert profile.display_range([0.30]) == (0.25, 0.35)
+
+
+def test_display_range_clamps_to_the_unit_interval():
+    assert profile.display_range([0.0, 0.10]) == (0.0, 0.12)  # low pad would be negative
+    assert profile.display_range([0.95, 1.0]) == (0.92, 1.0)
+    # Minimum span near the edge is clamped, not shifted.
+    assert profile.display_range([0.01]) == (0.0, 0.06)
+    assert profile.display_range([0.0, 1.0]) == (0.0, 1.0)
+
+
+def test_display_range_without_values():
+    assert profile.display_range([]) == (0.0, 1.0)
+    assert profile.display_range([None, None]) == (0.0, 1.0)

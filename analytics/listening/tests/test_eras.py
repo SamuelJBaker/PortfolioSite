@@ -114,5 +114,41 @@ def test_build_eras_end_to_end():
     assert (first["start"], first["end"]) == ("2026-01-01", "2026-03-31")
     assert first["top_artists"] == [{"id": "rocker", "name": "Rocker", "plays": 30}]
     assert first["top_tags"] == ["rock"] and first["artist_plays"] == {"rocker": 30}
-    jsds = [point["jsd"] for point in out["drift"]]
+    jsds = [point["jsd_tags"] for point in out["drift"]]
     assert jsds[0] is None and jsds[3] == pytest.approx(1.0) and jsds[1] == 0.0
+    by_artist = [point["jsd_artists"] for point in out["drift"]]
+    assert by_artist[0] is None and by_artist[3] == pytest.approx(1.0) and by_artist[1] == 0.0
+
+    info = out["window_info"]
+    assert [w["id"] for w in info] == [f"2026-0{m}" for m in range(1, 7)]
+    assert [w["era_id"] for w in info] == ["era-01"] * 3 + ["era-02"] * 3
+    assert info[3]["start"] == "2026-04-01" and info[3]["end"] == "2026-04-30"
+    assert info[3]["n_listens"] == 10 and info[3]["artist_plays"] == {"popper": 10}
+    assert info[3]["top_tags"] == ["pop"]
+    # An era's plays are the sum of its windows'.
+    assert (
+        sum(w["artist_plays"].get("rocker", 0) for w in info[:3]) == first["artist_plays"]["rocker"]
+    )
+
+
+def test_artist_drift_sees_what_tag_drift_cannot():
+    # Two artists with identical tags: swapping one for the other moves the
+    # artist-level series and leaves the tag-level one at zero.
+    stamps, artists = [], []
+    for month, who in ((1, "x"), (2, "x"), (3, "y"), (4, "y")):
+        for day in range(1, 11):
+            stamps.append(ts(2026, month, day))
+            artists.append(who)
+    tags = {"x": {"rock": 1.0}, "y": {"rock": 1.0}}
+    out = eras.build_eras(
+        stamps, artists, tags, {"x": "X", "y": "Y"}, timezone="America/New_York",
+        min_window_listens=5, top_tags_per_artist=10, svd_dim=8, min_era_windows=2, max_eras=12,
+    )  # fmt: skip
+    assert [p["jsd_tags"] for p in out["drift"]] == [None, 0.0, 0.0, 0.0]
+    assert [p["jsd_artists"] for p in out["drift"]] == [None, 0.0, pytest.approx(1.0), 0.0]
+
+
+def test_artist_distribution_is_play_share():
+    dist = eras.artist_distribution([0, 1, 2, 3], ["a", "a", "a", "b"])
+    assert dist == {"a": 0.75, "b": 0.25}
+    assert eras.artist_distribution([], []) == {}

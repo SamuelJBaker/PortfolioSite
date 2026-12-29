@@ -250,7 +250,7 @@ def draw_drift(doc: dict[str, Any], cfg: Config, path: Path) -> None:
     p = _style(cfg)
     windows = doc["drift"]["windows"]
     starts = [date.fromisoformat(w["start"]) for w in windows]
-    points = [(d, w["jsd"]) for d, w in zip(starts, windows, strict=True) if w["jsd"] is not None]
+    points = [(d, w["jsd_tags"]) for d, w in zip(starts, windows, strict=True) if w["jsd_tags"] is not None]
     fig, ax = plt.subplots(figsize=(11, 4.2), dpi=130)
     if points:
         xs, ys = zip(*points, strict=True)

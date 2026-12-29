@@ -280,3 +280,24 @@ def axis_correlation(
                     value = float(np.corrcoef(x, y)[0, 1])
             out[a][b] = value
     return out
+
+
+def display_range(values: Sequence[float | None]) -> tuple[float, float]:
+    """Axis range for the polar chart, from the non-null values of one axis.
+
+    Pad the span by 15 percent on each side; widen to at least 0.10 around the
+    midpoint; clamp to [0, 1]; round outward to 2 decimals. [0, 1] when there
+    is nothing to go on.
+    """
+    known = [float(v) for v in values if v is not None]
+    if not known:
+        return 0.0, 1.0
+    low, high = min(known), max(known)
+    pad = 0.15 * (high - low)
+    low, high = low - pad, high + pad
+    if high - low < 0.10:
+        middle = (low + high) / 2.0
+        low, high = middle - 0.05, middle + 0.05
+    low, high = max(0.0, low), min(1.0, high)
+    # The epsilon keeps values that are already on a 0.01 step in place.
+    return math.floor(low * 100 + 1e-9) / 100, math.ceil(high * 100 - 1e-9) / 100
