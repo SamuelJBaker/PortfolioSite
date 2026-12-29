@@ -236,3 +236,97 @@ def test_table_round_trip(tmp_path):
     path = tmp_path / "out" / "listens.sqlite"
     write_table(path, rows)
     assert read_table(path) == rows
+
+
+# -- spotify_id, isrc, duration_ms (L1.1) ----------------------------------------
+
+ID_A = "5zf1HUu72H8SnFgvoGdJLQ"
+ID_B = "0svqVl7FSyjewup47iNOGz"
+
+
+def test_normalize_spotify_id_from_url_uri_or_id():
+    from tastemap.models import normalize_spotify_id
+
+    assert normalize_spotify_id(f"https://open.spotify.com/track/{ID_A}") == ID_A
+    assert normalize_spotify_id(f"https://open.spotify.com/intl-de/track/{ID_A}?si=abc") == ID_A
+    assert normalize_spotify_id(f"spotify:track:{ID_A}") == ID_A
+    assert normalize_spotify_id(f" {ID_A} ") == ID_A
+    assert normalize_spotify_id("spotify:episode:" + ID_A) is None
+    assert normalize_spotify_id("https://open.spotify.com/album/" + ID_A) is None
+    assert normalize_spotify_id("") is None and normalize_spotify_id(None) is None
+
+
+def test_listenbrainz_additional_info_fields():
+    raw = raw_listen(1700000000)
+    raw["track_metadata"]["additional_info"] = {
+        "spotify_id": f"https://open.spotify.com/track/{ID_A}",
+        "isrc": "nl-4nl-21-03971",
+        "duration_ms": 195840,
+    }
+    listen = lb.listen_from_json(raw)
+    assert (listen.spotify_id, listen.isrc, listen.duration_ms) == (ID_A, "NL4NL2103971", 195840)
+    plain = lb.listen_from_json(raw_listen(1700000000))
+    assert (plain.spotify_id, plain.isrc, plain.duration_ms) == (None, None, None)
+    raw["track_metadata"]["additional_info"] = {"duration_ms": "long", "isrc": " "}
+    odd = lb.listen_from_json(raw)
+    assert (odd.isrc, odd.duration_ms) == (None, None)
+
+
+def test_spotify_rows_carry_the_bare_track_id():
+    history = sp.load_history(FIXTURES / "spotify", min_ms_played=30000)
+    assert history.listens[0].spotify_id == "0000000000000000000001"
+    assert history.listens[0].isrc is None and history.listens[0].duration_ms is None
+
+
+def with_id(listen, spotify_id):
+    from dataclasses import replace
+
+    return replace(listen, spotify_id=spotify_id)
+
+
+def test_id_rule_window_runs_from_start_minus_tolerance_to_end_plus_tolerance():
+    # Stream: start 1000, 200 s played, so it ends at 1200. Window [880, 1320].
+    stream = with_id(sp_row(1000, track="Renamed Title", ms=200000), ID_A)
+    for at, merged_count in ((880, 1), (1320, 1), (1150, 1), (879, 2), (1321, 2)):
+        merged = merge_listens([with_id(lb_row(at), ID_A)], [stream], 120)
+        assert len(merged) == merged_count, at
+    row = merge_listens([with_id(lb_row(1300), ID_A)], [stream], 120)[0]
+    assert row.source == SOURCE_MERGED and row.listened_at == 1300 and row.spotify_id == ID_A
+    assert row.track_name == "Alpha Song" and row.ms_played == 200000
+
+
+def test_rows_with_different_ids_never_merge_by_name():
+    merged = merge_listens([with_id(lb_row(1000), ID_A)], [with_id(sp_row(1000), ID_B)], 120)
+    assert sorted(r.source for r in merged) == ["listenbrainz", "spotify"]
+
+
+def test_name_rule_applies_only_when_a_side_has_no_id():
+    # ListenBrainz row has no id (a Last.fm import): the name rule still works
+    # and the merged row inherits the stream's id.
+    merged = merge_listens([lb_row(1000)], [with_id(sp_row(1100), ID_A)], 120)
+    assert len(merged) == 1 and merged[0].spotify_id == ID_A
+    # ...but not past the name rule's tighter window, even inside the id window.
+    assert len(merge_listens([lb_row(1000)], [with_id(sp_row(800), ID_A)], 120)) == 2
+
+
+def test_id_match_beats_a_closer_name_match():
+    listens = [lb_row(1000), with_id(lb_row(1090, track="Alt Title"), ID_A)]
+    merged = merge_listens(listens, [with_id(sp_row(1005), ID_A)], 120)
+    by_time = {row.listened_at: row.source for row in merged}
+    assert by_time == {1000: "listenbrainz", 1090: SOURCE_MERGED}
+
+
+def test_table_round_trip_keeps_the_new_fields(tmp_path):
+    from dataclasses import replace
+
+    from tastemap.merge import field_coverage
+
+    rows = [replace(lb_row(1000), spotify_id=ID_A, isrc="USSM12403842", duration_ms=241290),
+            lb_row(2000)]  # fmt: skip
+    path = tmp_path / "listens.sqlite"
+    write_table(path, rows)
+    assert read_table(path) == rows
+    report = field_coverage(rows)
+    assert report["listens"] == 2
+    assert report["spotify_id"] == {"count": 1, "pct": 50.0}
+    assert report["duration_ms"] == {"count": 1, "pct": 50.0}
