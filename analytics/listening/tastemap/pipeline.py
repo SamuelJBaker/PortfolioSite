@@ -132,8 +132,8 @@ def make_profiles(
         data.artist_ids,
         data.session_ids,
         timezone=cfg.timezone,
-        discovery_days=p.discovery_days,
-        replay_days=p.replay_days,
+        discovery_lookback_days=p.discovery_lookback_days,
+        replay_lookback_days=p.replay_lookback_days,
         long_session_min_tracks=p.long_session_min_tracks,
         night_start_hour=p.night_start_hour,
         night_end_hour=p.night_end_hour,
@@ -141,22 +141,23 @@ def make_profiles(
     usable = emb.has_behavior | emb.has_content
     vectors = {artist: emb.fused[i] for i, artist in enumerate(emb.ids) if usable[i]}
     everything = range(len(data.listens))
+    floor = p.min_eligible_listens
 
     weights, t_ref = profile.recency_weights(features.timestamps, p.half_life_days)
-    recent = profile.compute_profile(features, everything, weights, vectors)
+    recent = profile.compute_profile(features, everything, weights, vectors, floor)
     recent.update(half_life_days=p.half_life_days, t_ref=t_ref)
 
     era_profiles = []
     for era in era_result["eras"]:
-        result = profile.compute_profile(features, era["rows"], None, vectors)
+        result = profile.compute_profile(features, era["rows"], None, vectors, floor)
         result["low_confidence"] = result["n_listens"] < p.low_confidence_listens
         era_profiles.append(result)
     window_profiles = [
-        profile.compute_profile(features, window.rows, None, vectors)
+        profile.compute_profile(features, window.rows, None, vectors, floor)
         for window in era_result["windows"]
     ]
     return {
-        "all_time": profile.compute_profile(features, everything, None, vectors),
+        "all_time": profile.compute_profile(features, everything, None, vectors, floor),
         "recent": recent,
         "eras": era_profiles,
         "correlation_eras": profile.axis_correlation([e["values"] for e in era_profiles]),
@@ -289,7 +290,10 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
     )
     print(
         "build: all_time "
-        + ", ".join(f"{k}={v:.3f}" for k, v in profiles["all_time"]["values"].items())
+        + ", ".join(
+            f"{k}={'null' if v is None else format(v, '.3f')}"
+            for k, v in profiles["all_time"]["values"].items()
+        )
     )
     results = {
         "data": data,

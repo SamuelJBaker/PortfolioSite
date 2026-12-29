@@ -195,7 +195,12 @@
     "timestamp": { "type": "integer", "minimum": 0 },
     "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
     "percent": { "type": "number", "minimum": 0, "maximum": 100 },
-    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "unit": {
+      "description": "null: too few eligible listens for this axis in this profile (burn-in).",
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
     "axisKey": {
       "enum": [
         "breadth", "eclecticism", "discovery", "replay",
