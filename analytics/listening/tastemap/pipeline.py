@@ -213,7 +213,7 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
     )
     profiles = make_profiles(cfg, data, emb, era_result)
     write_json(
-        cfg.out_dir / "profiles_report.json",
+        cfg.out_dir / f"profiles_report{suffix}.json",
         {
             "all_time": profiles["all_time"],
             "recent": profiles["recent"],
