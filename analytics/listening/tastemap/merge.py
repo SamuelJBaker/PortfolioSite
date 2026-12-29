@@ -1,10 +1,17 @@
 """Merge listens across sources and write the normalized table.
 
-Dedupe rule (UNVALIDATED until a real Spotify export arrives): a ListenBrainz
-listen and a Spotify stream are the same play when normalized artist and track
-match and abs(lb.listened_at - spotify_start) <= tolerance, where spotify_start
-is ts - ms_played. The merged row keeps the ListenBrainz identity (timestamp,
-names, MBIDs) and takes the Spotify-only fields.
+Dedupe rules (UNVALIDATED until a real Spotify export arrives). A ListenBrainz
+listen and a Spotify stream are the same play when:
+
+1. id rule, when both rows carry a Spotify track id: the ids are equal and
+   lb.listened_at lies in [stream start - tolerance, stream end + tolerance],
+   where start = ts - ms_played and end = ts;
+2. name rule, only when either row has no id: normalized artist and track
+   match and abs(lb.listened_at - stream start) <= tolerance.
+
+Two rows that both have ids and whose ids differ never merge. The merged row
+keeps the ListenBrainz identity (timestamp, names, MBIDs) and takes the
+Spotify-only fields.
 """
 
 from __future__ import annotations
@@ -35,6 +42,9 @@ COLUMNS = (
     "reason_start",
     "reason_end",
     "shuffle",
+    "spotify_id",
+    "isrc",
+    "duration_ms",
 )
 
 
@@ -51,25 +61,43 @@ def sort_key(listen: Listen) -> tuple:
     return (listen.listened_at, listen.artist_name, listen.track_name, listen.source)
 
 
+def _stream_end(stream: Listen) -> int:
+    return stream.listened_at + (stream.ms_played or 0) // 1000
+
+
 def merge_listens(
     listenbrainz: list[Listen], spotify: list[Listen], tolerance_seconds: int
 ) -> list[Listen]:
-    """One-to-one matching, closest start times first."""
+    """One-to-one matching: id matches before name matches, closest first."""
+    by_id: dict[str, list[int]] = defaultdict(list)
     by_key: dict[tuple[str, str], list[int]] = defaultdict(list)
     for index, listen in enumerate(listenbrainz):
+        if listen.spotify_id:
+            by_id[listen.spotify_id].append(index)
         by_key[_key(listen)].append(index)
 
-    candidates: list[tuple[int, int, int]] = []  # (gap, spotify index, lb index)
+    # (rule rank, gap, spotify index, lb index); rank 0 = id rule, 1 = name rule
+    candidates: list[tuple[int, int, int, int]] = []
     for s_index, stream in enumerate(spotify):
+        if stream.spotify_id:
+            low = stream.listened_at - tolerance_seconds
+            high = _stream_end(stream) + tolerance_seconds
+            for l_index in by_id.get(stream.spotify_id, ()):
+                at = listenbrainz[l_index].listened_at
+                if low <= at <= high:
+                    candidates.append((0, abs(at - stream.listened_at), s_index, l_index))
         for l_index in by_key.get(_key(stream), ()):
-            gap = abs(listenbrainz[l_index].listened_at - stream.listened_at)
+            other = listenbrainz[l_index]
+            if stream.spotify_id and other.spotify_id:
+                continue  # both have ids: only the id rule may match them
+            gap = abs(other.listened_at - stream.listened_at)
             if gap <= tolerance_seconds:
-                candidates.append((gap, s_index, l_index))
+                candidates.append((1, gap, s_index, l_index))
     candidates.sort()
 
     lb_taken: dict[int, int] = {}
     sp_taken: set[int] = set()
-    for _gap, s_index, l_index in candidates:
+    for _rank, _gap, s_index, l_index in candidates:
         if s_index in sp_taken or l_index in lb_taken:
             continue
         sp_taken.add(s_index)
@@ -87,6 +115,7 @@ def merge_listens(
                 reason_start=stream.reason_start,
                 reason_end=stream.reason_end,
                 shuffle=stream.shuffle,
+                spotify_id=listen.spotify_id or stream.spotify_id,
             )
         merged.append(listen)
     merged.extend(stream for s_index, stream in enumerate(spotify) if s_index not in sp_taken)
@@ -109,7 +138,10 @@ CREATE TABLE listens (
     skipped        INTEGER,
     reason_start   TEXT,
     reason_end     TEXT,
-    shuffle        INTEGER
+    shuffle        INTEGER,
+    spotify_id     TEXT,
+    isrc           TEXT,
+    duration_ms    INTEGER
 );
 CREATE INDEX idx_listens_time ON listens (listened_at);
 """
@@ -132,6 +164,9 @@ def _to_row(listen: Listen) -> tuple:
         listen.reason_start,
         listen.reason_end,
         flag(listen.shuffle),
+        listen.spotify_id,
+        listen.isrc,
+        listen.duration_ms,
     )
 
 
@@ -152,6 +187,9 @@ def _from_row(row: tuple) -> Listen:
         reason_start=row[9],
         reason_end=row[10],
         shuffle=flag(row[11]),
+        spotify_id=row[12],
+        isrc=row[13],
+        duration_ms=row[14],
     )
 
 
@@ -184,3 +222,13 @@ def read_table(path: Path) -> list[Listen]:
     listens = [_from_row(row) for row in rows]
     listens.sort(key=sort_key)
     return listens
+
+
+def field_coverage(listens: list[Listen]) -> dict[str, object]:
+    """Share of listens carrying each optional identifier."""
+    total = len(listens)
+    report: dict[str, object] = {"listens": total}
+    for name in ("spotify_id", "isrc", "duration_ms", "recording_mbid"):
+        have = sum(1 for listen in listens if getattr(listen, name) is not None)
+        report[name] = {"count": have, "pct": round(100.0 * have / total, 2) if total else 0.0}
+    return report

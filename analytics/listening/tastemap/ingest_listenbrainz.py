@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from tastemap.config import TOKEN_ENV, Config
-from tastemap.models import SOURCE_LISTENBRAINZ, Listen
+from tastemap.models import SOURCE_LISTENBRAINZ, Listen, normalize_spotify_id
 from tastemap.net import Client, NetworkError
 
 API_ROOT = "https://api.listenbrainz.org"
@@ -44,6 +44,7 @@ def listen_from_json(obj: dict[str, Any]) -> Listen | None:
     if not isinstance(listened_at, int) or not track or not artist:
         return None
     mapping = meta.get("mbid_mapping") or {}
+    info = meta.get("additional_info") or {}
     release = (meta.get("release_name") or "").strip() or None
     return Listen(
         listened_at=listened_at,
@@ -53,7 +54,22 @@ def listen_from_json(obj: dict[str, Any]) -> Listen | None:
         recording_mbid=mapping.get("recording_mbid") or None,
         artist_mbids=tuple(mapping.get("artist_mbids") or ()),
         source=SOURCE_LISTENBRAINZ,
+        spotify_id=normalize_spotify_id(info.get("spotify_id")),
+        isrc=_isrc(info.get("isrc")),
+        duration_ms=_positive_int(info.get("duration_ms")),
     )
+
+
+def _isrc(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip().upper().replace("-", "")
+    return None
+
+
+def _positive_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value) if value > 0 else None
 
 
 def _normalize_raw(obj: dict[str, Any]) -> dict[str, Any]:

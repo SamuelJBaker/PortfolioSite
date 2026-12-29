@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tastemap.models import SOURCE_SPOTIFY, Listen
+from tastemap.models import SOURCE_SPOTIFY, Listen, normalize_spotify_id
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,7 @@ class SpotifyStream:
             reason_start=self.reason_start,
             reason_end=self.reason_end,
             shuffle=self.shuffle,
+            spotify_id=normalize_spotify_id(self.spotify_track_uri),
         )
 
 

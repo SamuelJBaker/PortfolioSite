@@ -20,6 +20,14 @@ def run_fetch(cfg: Config, args: argparse.Namespace) -> None:
     merged = merge.merge_listens(lb, history.listens, cfg.merge.tolerance_seconds)
     merge.write_table(pipeline.table_path(cfg), merged)
     matched = sum(1 for row in merged if row.source == merge.SOURCE_MERGED)
+    coverage = merge.field_coverage(merged)
+    pipeline.write_json(cfg.out_dir / "field_coverage.json", coverage)
+    print(
+        "fetch: "
+        + ", ".join(
+            f"{name} on {coverage[name]['pct']}%" for name in ("spotify_id", "isrc", "duration_ms")
+        )
+    )
     print(
         f"fetch: {len(lb)} listenbrainz + {len(history.listens)} spotify listens, "
         f"{matched} matched, {len(merged)} rows in {pipeline.table_path(cfg).name}"
