@@ -106,6 +106,28 @@ the real bucket rather than local storage. From the repo root:
       --content-type application/json \
       --remote
 
+## Local development of the /listening page
+
+The site reads `listening/taste.v1.json` from the `R2_ASSETS` binding
+(`src/lib/listening/load.ts`). To give `next dev` real data, seed the local R2
+simulator (`--local` writes under `.wrangler/state`, never to Cloudflare).
+From the repo root:
+
+    npx wrangler r2 object put sjb-assets/listening/taste.v1.json \
+      --file analytics/listening/out/taste.v1.json \
+      --content-type application/json \
+      --local
+
+The page keeps the parsed file in KV for ten minutes (key
+`listening:taste:v1`), then refreshes from R2 in the background. To see a
+reseeded or removed file at once in development, delete that key:
+
+    npx wrangler kv key delete "listening:taste:v1" --binding ANALYTICS_KV --local
+
+To test the empty state, remove the object the same way:
+
+    npx wrangler r2 object delete sjb-assets/listening/taste.v1.json --local
+
 ## Config reference (`config.toml`)
 
 | Key | Default | Meaning |
