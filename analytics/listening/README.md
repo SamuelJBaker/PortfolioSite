@@ -5,8 +5,9 @@ extended history later) into one versioned JSON artifact, `out/taste.v1.json`,
 for the /listening page. Phase L1 ships the pipeline, the contract, tests, and
 preview PNGs. It ships no site UI and uploads nothing.
 
-Background: `docs/listening-l1/PLAN.md` (verified API notes) and
-`docs/listening-l1/REVIEW.md` (results on real data, deviations).
+Development notes (the plan, verified API notes, and the review of results on
+real data) are kept outside the repo, in `../docs/listening-l1/` next to the
+repo root.
 
 ## Setup
 
@@ -56,7 +57,7 @@ variable `LISTENBRAINZ_USER` overrides it.
 
 Also:
 
-    uv run python -m tastemap preview        # PNGs to out/preview/ and docs/listening-l1/
+    uv run python -m tastemap preview        # PNGs to out/preview/, copied to preview.docs_dir
     uv run python -m tastemap all            # fetch, enrich, build, preview
     uv run python -m tastemap build --behavior sgns   # comparison; does not write taste.v1.json
     uv run pytest
@@ -138,6 +139,7 @@ the real bucket rather than local storage. From the repo root:
 | `profile.low_confidence_listens` | 150 | Below this an era is flagged |
 | `export.float_decimals` | 4 | Rounding in the JSON |
 | `export.max_bytes` | 300000 | Above this, `artist_plays` is trimmed to map artists |
+| `preview.docs_dir` | ../../../docs/listening-l1 | Where preview PNGs are copied (outside the repo); empty disables |
 | `preview.*` | site palette | Colors and label count of the PNGs |
 
 ## Layout

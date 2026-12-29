@@ -88,6 +88,9 @@ max_bytes = 300000
 
 [preview]
 label_top_artists = 40
+# Where the PNGs are copied for review, relative to this file. Development
+# docs live outside the repo, next to it. Empty string: no copy.
+docs_dir = "../../../docs/listening-l1"
 background = "#0a0a0d"
 text = "#d4d4d4"
 muted = "#a3a3a3"
