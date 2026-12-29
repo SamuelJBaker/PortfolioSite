@@ -67,8 +67,8 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "id", "name", "plays", "first_listen", "last_listen", "x", "y", "cluster", "top_tags",
-          "content_source"
+          "id", "name", "plays", "first_listen", "last_listen", "x", "y", "cluster", "core",
+          "affinity", "top_tags", "content_source"
         ],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
@@ -78,7 +78,9 @@
           "last_listen": { "$ref": "#/$defs/timestamp" },
           "x": { "type": "number", "minimum": -1, "maximum": 1 },
           "y": { "type": "number", "minimum": -1, "maximum": 1 },
-          "cluster": { "type": "integer", "minimum": -1 },
+          "cluster": { "type": "integer", "minimum": 0 },
+          "core": { "type": "boolean" },
+          "affinity": { "type": "number", "minimum": -1, "maximum": 1 },
           "top_tags": { "type": "array", "maxItems": 3, "items": { "type": "string" } },
           "content_source": { "enum": ["tags", "recording_tags", "imputed", "none"] }
         }
@@ -89,12 +91,13 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "label", "top_tags", "size", "cx", "cy"],
+        "required": ["id", "label", "top_tags", "size", "core_size", "cx", "cy"],
         "properties": {
           "id": { "type": "integer", "minimum": 0 },
           "label": { "type": "string", "minLength": 1 },
           "top_tags": { "type": "array", "maxItems": 3, "items": { "type": "string" } },
           "size": { "type": "integer", "minimum": 1 },
+          "core_size": { "type": "integer", "minimum": 0 },
           "cx": { "type": "number", "minimum": -1, "maximum": 1 },
           "cy": { "type": "number", "minimum": -1, "maximum": 1 }
         }

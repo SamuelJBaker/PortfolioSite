@@ -18,8 +18,10 @@ NOISE = -1
 class Projection:
     ids: list[str]  # artists on the map, by plays (desc) then id
     xy: np.ndarray  # (n, 2) in [-1, 1]
-    cluster: list[int]  # per artist; -1 is noise
-    clusters: list[dict[str, Any]]  # id, label, top_tags, size, cx, cy
+    cluster: list[int]  # per artist; never -1 once noise is attached
+    core: list[bool]  # True if HDBSCAN itself put the artist in its cluster
+    affinity: list[float]  # mean cosine to the nearest core artists
+    clusters: list[dict[str, Any]]  # id, label, top_tags, size, core_size, cx, cy
     skipped: list[str]  # in vocabulary but without any vector
 
 
@@ -66,15 +68,96 @@ def run_tsne(vectors: np.ndarray, max_perplexity: float, seed: int) -> np.ndarra
     return scale_to_unit_box(model.fit_transform(vectors).astype(np.float64))
 
 
-def run_hdbscan(vectors: np.ndarray, min_cluster_size: int) -> list[int]:
+def run_hdbscan(
+    vectors: np.ndarray, min_cluster_size: int, min_samples: int | None = None
+) -> list[int]:
     """Cluster in the fused space (not on the 2D points). Labels are
     renumbered by size (largest is 0); noise stays -1."""
     if len(vectors) < max(2, min_cluster_size):
         return [NOISE] * len(vectors)
-    raw = HDBSCAN(min_cluster_size=min_cluster_size, metric="cosine", copy=True).fit_predict(
-        vectors
-    )
+    raw = HDBSCAN(
+        min_cluster_size=min_cluster_size, min_samples=min_samples, metric="cosine", copy=True
+    ).fit_predict(vectors)
     return renumber_by_size([int(label) for label in raw])
+
+
+def cluster_grid(
+    vectors: np.ndarray, sizes: Sequence[int], samples: Sequence[int]
+) -> list[dict[str, int]]:
+    """Cluster and noise counts for every (min_cluster_size, min_samples)."""
+    grid = []
+    for size in sizes:
+        for sample in samples:
+            labels = run_hdbscan(vectors, size, sample)
+            grid.append(
+                {
+                    "min_cluster_size": size,
+                    "min_samples": sample,
+                    "clusters": len(set(labels) - {NOISE}),
+                    "noise": sum(1 for label in labels if label == NOISE),
+                }
+            )
+    return grid
+
+
+def choose_setting(grid: Sequence[dict[str, int]], low: int = 5, high: int = 8) -> dict[str, Any]:
+    """The setting with `low` to `high` clusters and the fewest noise points;
+    ties go to the larger min_cluster_size, then the smaller min_samples. If
+    none is in range, the one closest to the range (same tie-breaks)."""
+
+    def distance(row: dict[str, int]) -> int:
+        return max(low - row["clusters"], row["clusters"] - high, 0)
+
+    best = min(
+        grid,
+        key=lambda r: (distance(r), r["noise"], -r["min_cluster_size"], r["min_samples"]),
+    )
+    return {**best, "in_range": distance(best) == 0}
+
+
+def attach_noise(
+    vectors: np.ndarray, labels: Sequence[int], attach_k: int
+) -> tuple[list[int], list[bool], list[float]]:
+    """Give every noise point a cluster.
+
+    For each artist, take its attach_k nearest CORE artists (other than
+    itself) by cosine. A noise artist joins the cluster with the largest sum
+    of max(cosine, 0) among them (ties: the smaller cluster id; if every
+    weight is zero, the cluster of the single nearest). affinity is the mean
+    cosine to those neighbors, for core and attached artists alike.
+
+    If HDBSCAN found no cluster at all there is nothing to attach to: everyone
+    lands in one cluster 0 with core False, and affinity is taken over the
+    nearest artists of any kind.
+    """
+    n = len(labels)
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    unit = np.divide(vectors, norms, out=np.zeros_like(vectors, dtype=np.float64), where=norms > 0)
+    core = [label != NOISE for label in labels]
+    pool = [i for i in range(n) if core[i]] or list(range(n))
+    any_core = any(core)
+
+    out_labels: list[int] = []
+    affinity: list[float] = []
+    for i in range(n):
+        others = [j for j in pool if j != i]
+        scores = unit[others] @ unit[i] if others else np.zeros(0)
+        order = sorted(range(len(others)), key=lambda d: (-scores[d], others[d]))[:attach_k]
+        affinity.append(float(np.mean(scores[order])) if order else 0.0)
+        if not any_core:
+            out_labels.append(0)
+        elif core[i]:
+            out_labels.append(labels[i])
+        else:
+            votes: dict[int, float] = {}
+            for d in order:
+                cluster = labels[others[d]]
+                votes[cluster] = votes.get(cluster, 0.0) + max(float(scores[d]), 0.0)
+            if votes and max(votes.values()) > 0:
+                out_labels.append(min(votes, key=lambda c: (-votes[c], c)))
+            else:
+                out_labels.append(labels[others[order[0]]])
+    return out_labels, core, affinity
 
 
 def renumber_by_size(labels: Sequence[int]) -> list[int]:
@@ -123,14 +206,24 @@ def cluster_tag_scores(
 
 def describe_clusters(
     cluster: Sequence[int],
+    core: Sequence[bool],
     xy: np.ndarray,
     artist_tags: Sequence[dict[str, float]],
     label_tags: int,
 ) -> list[dict[str, Any]]:
-    scores = cluster_tag_scores(cluster, artist_tags)
+    """Labels and centroids come from core members; a cluster without any
+    core member (only possible when HDBSCAN found nothing) uses all of them.
+    artist_tags must hold real tags only: imputed artists pass {}."""
+    has_core = {label for label, is_core in zip(cluster, core, strict=True) if is_core}
+    voting = [
+        label if (is_core or label not in has_core) else NOISE
+        for label, is_core in zip(cluster, core, strict=True)
+    ]
+    scores = cluster_tag_scores(voting, artist_tags)
     out = []
     for label in sorted(set(cluster) - {NOISE}):
         rows = [i for i, value in enumerate(cluster) if value == label]
+        anchor = [i for i in rows if voting[i] == label]
         top = [tag for tag, _score in scores.get(label, [])[:label_tags]]
         out.append(
             {
@@ -139,8 +232,9 @@ def describe_clusters(
                 "label": " / ".join(top) if top else "untagged",
                 "top_tags": top,
                 "size": len(rows),
-                "cx": float(xy[rows, 0].mean()),
-                "cy": float(xy[rows, 1].mean()),
+                "core_size": sum(1 for i in rows if core[i]),
+                "cx": float(xy[anchor, 0].mean()),
+                "cy": float(xy[anchor, 1].mean()),
             }
         )
     return out
@@ -155,6 +249,8 @@ def build_projection(
     max_map_artists: int,
     max_perplexity: float,
     min_cluster_size: int,
+    min_samples: int | None = None,
+    attach_k: int = 5,
     label_tags: int,
     seed: int,
 ) -> Projection:
@@ -162,12 +258,15 @@ def build_projection(
     map_ids = [ids[i] for i in keep]
     vectors = fused[keep]
     xy = run_tsne(vectors, max_perplexity, seed)
-    cluster = run_hdbscan(vectors, min_cluster_size)
+    raw = run_hdbscan(vectors, min_cluster_size, min_samples)
+    cluster, core, affinity = attach_noise(vectors, raw, attach_k)
     artist_tags = [tags_by_artist.get(artist, {}) for artist in map_ids]
     return Projection(
         ids=map_ids,
         xy=xy,
         cluster=cluster,
-        clusters=describe_clusters(cluster, xy, artist_tags, label_tags),
+        core=core,
+        affinity=affinity,
+        clusters=describe_clusters(cluster, core, xy, artist_tags, label_tags),
         skipped=skipped,
     )

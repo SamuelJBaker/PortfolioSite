@@ -110,6 +110,8 @@ def build_document(
             "x": proj.xy[i, 0],
             "y": proj.xy[i, 1],
             "cluster": proj.cluster[i],
+            "core": proj.core[i],
+            "affinity": proj.affinity[i],
             "top_tags": [tag["tag"] for tag in data.artists[artist]["tags"][:3]],
             "content_source": source[artist],
         }

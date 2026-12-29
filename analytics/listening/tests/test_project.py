@@ -46,16 +46,78 @@ def test_cluster_tag_scores_hand_computed():
     assert -1 not in scores
 
 
-def test_describe_clusters_uses_only_tags():
-    cluster = [0, 0, 1, -1]
-    xy = np.array([[0.0, 0.0], [1.0, 1.0], [-1.0, 0.5], [0.3, 0.3]])
-    tags = [{"rock": 1.0}, {"rock": 1.0, "indie": 1.0}, {}, {"jazz": 1.0}]
-    out = project.describe_clusters(cluster, xy, tags, label_tags=3)
+def test_describe_clusters_labels_from_core_members_with_real_tags():
+    cluster = [0, 0, 0, 1, 1]
+    core = [True, True, False, True, False]
+    xy = np.array([[0.0, 0.0], [1.0, 1.0], [9.0, 9.0], [-1.0, 0.5], [0.3, 0.3]])
+    # Artist 2 is attached (not core): its tag must not reach the label.
+    # Artist 3 is core but imputed, so it arrives with no tags.
+    tags = [{"rock": 1.0}, {"rock": 1.0, "indie": 1.0}, {"polka": 5.0}, {}, {"jazz": 1.0}]
+    out = project.describe_clusters(cluster, core, xy, tags, label_tags=3)
     assert out[0] == {
-        "id": 0, "label": "rock / indie", "top_tags": ["rock", "indie"], "size": 2,
-        "cx": 0.5, "cy": 0.5,
+        "id": 0, "label": "rock / indie", "top_tags": ["rock", "indie"], "size": 3,
+        "core_size": 2, "cx": 0.5, "cy": 0.5,
     }  # fmt: skip
     assert out[1]["label"] == "untagged" and out[1]["top_tags"] == []
+    assert (out[1]["size"], out[1]["core_size"]) == (2, 1)
+    assert (out[1]["cx"], out[1]["cy"]) == (-1.0, 0.5)
+
+
+def test_attach_noise_similarity_weighted_vote():
+    def at(degrees):
+        return [np.cos(np.radians(degrees)), np.sin(np.radians(degrees))]
+
+    # Cluster 0 core at 0, 10, 20 degrees; cluster 1 core at 90 and 100.
+    # The noise point at 60 degrees has cosines 0.5, 0.643, 0.766 to cluster 0
+    # and 0.866, 0.766 to cluster 1.
+    vectors = np.array([at(0), at(10), at(20), at(90), at(100), at(60)])
+    labels = [0, 0, 0, 1, 1, -1]
+    # k = 3: nearest are 90 (0.866), 20 (0.766), 100 (0.766) -> cluster 1 wins 1.632 to 0.766
+    out, core, affinity = project.attach_noise(vectors, labels, attach_k=3)
+    assert out == [0, 0, 0, 1, 1, 1]
+    assert core == [True, True, True, True, True, False]
+    assert affinity[5] == pytest.approx((0.8660 + 0.7660 + 0.7660) / 3, abs=1e-3)
+    # k = 5: cluster 0 sums 0.5 + 0.643 + 0.766 = 1.909 against 1.632 -> cluster 0
+    out, _, affinity = project.attach_noise(vectors, labels, attach_k=5)
+    assert out[5] == 0
+    assert affinity[5] == pytest.approx((0.5 + 0.6428 + 0.7660 + 0.8660 + 0.7660) / 5, abs=1e-3)
+    # Core artists keep their cluster; affinity excludes the artist itself.
+    _, _, affinity = project.attach_noise(vectors, labels, attach_k=2)
+    assert affinity[0] == pytest.approx((np.cos(np.radians(10)) + np.cos(np.radians(20))) / 2)
+
+
+def test_attach_noise_falls_back_to_the_nearest_when_all_weights_are_zero():
+    vectors = np.array([[1.0, 0.0], [1.0, 0.1], [-1.0, 0.0]])
+    out, core, affinity = project.attach_noise(vectors, [0, 0, -1], attach_k=2)
+    assert out == [0, 0, 0] and core == [True, True, False]
+    assert affinity[2] < 0
+
+
+def test_attach_noise_without_any_cluster_makes_one_non_core_cluster():
+    vectors = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+    out, core, affinity = project.attach_noise(vectors, [-1, -1, -1], attach_k=5)
+    assert out == [0, 0, 0] and core == [False, False, False]
+    assert affinity[2] == pytest.approx(np.sqrt(0.5))
+
+
+def test_choose_setting_rule():
+    grid = [
+        {"min_cluster_size": 5, "min_samples": 1, "clusters": 12, "noise": 90},
+        {"min_cluster_size": 8, "min_samples": 1, "clusters": 7, "noise": 120},
+        {"min_cluster_size": 8, "min_samples": 2, "clusters": 6, "noise": 110},
+        {"min_cluster_size": 12, "min_samples": 2, "clusters": 5, "noise": 110},
+        {"min_cluster_size": 12, "min_samples": 1, "clusters": 5, "noise": 110},
+        {"min_cluster_size": 12, "min_samples": 3, "clusters": 3, "noise": 50},
+    ]
+    # In range (5 to 8), fewest noise: three tie at 110 -> larger
+    # min_cluster_size, then smaller min_samples.
+    assert project.choose_setting(grid) == {
+        "min_cluster_size": 12, "min_samples": 1, "clusters": 5, "noise": 110, "in_range": True,
+    }  # fmt: skip
+    # Nothing in range: the closest count wins (4 away at 12 vs 2 away at 3).
+    off = [grid[0], grid[5]]
+    assert project.choose_setting(off)["min_cluster_size"] == 12
+    assert project.choose_setting(off)["in_range"] is False
 
 
 def _blobs():
@@ -77,6 +139,9 @@ def test_build_projection_on_three_blobs_is_deterministic():
     assert first.ids == ids and first.skipped == []
     assert np.abs(first.xy).max() == pytest.approx(1.0)
     assert len(first.clusters) == 3
+    assert all(first.core) and min(first.cluster) == 0
+    assert all(c["size"] == c["core_size"] == 20 for c in first.clusters)
+    assert min(first.affinity) > 0.9
     assert sorted(c["label"] for c in first.clusters) == ["jazz", "pop", "rock"]
     for start in (0, 20, 40):
         assert len(set(first.cluster[start : start + 20])) == 1

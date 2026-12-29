@@ -62,7 +62,15 @@ def test_build_output_matches_the_contract(synthetic_cfg):
     assert plays == sorted(plays, reverse=True)
     assert all(len(artist["top_tags"]) <= 3 for artist in doc["artists"])
     cluster_ids = {cluster["id"] for cluster in doc["clusters"]}
-    assert {a["cluster"] for a in doc["artists"]} - {-1} == cluster_ids
+    assert {a["cluster"] for a in doc["artists"]} == cluster_ids  # no -1 after attachment
+    for cluster in doc["clusters"]:
+        members = [a for a in doc["artists"] if a["cluster"] == cluster["id"]]
+        assert cluster["size"] == len(members)
+        assert cluster["core_size"] == sum(1 for a in members if a["core"])
+    assert all(
+        a["content_source"] in ("tags", "recording_tags", "imputed", "none") for a in doc["artists"]
+    )
+    assert all(a["top_tags"] == [] for a in doc["artists"] if a["content_source"] == "imputed")
     assert sum(era["n_listens"] for era in doc["eras"]) == doc["meta"]["listen_count"]
     for era in doc["eras"]:
         assert sum(era["artist_plays"].values()) == era["n_listens"]

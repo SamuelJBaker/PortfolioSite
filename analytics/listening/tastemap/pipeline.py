@@ -101,6 +101,8 @@ def make_projection(cfg: Config, data: Dataset, emb: embed.Embedding) -> project
         max_map_artists=cfg.project.max_map_artists,
         max_perplexity=cfg.project.tsne_max_perplexity,
         min_cluster_size=cfg.project.min_cluster_size,
+        min_samples=cfg.project.min_samples,
+        attach_k=cfg.project.attach_k,
         label_tags=cfg.project.cluster_label_tags,
         seed=cfg.seed,
     )
@@ -233,11 +235,39 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
         + f"), behavior={emb.behavior_method}, alpha={cfg.embed.alpha}"
     )
     proj = make_projection(cfg, data, emb)
-    noise = sum(1 for label in proj.cluster if label == project.NOISE)
-    print(
-        f"build: map has {len(proj.ids)} artists, {len(proj.clusters)} clusters, "
-        f"{noise} noise points, {len(proj.skipped)} artists without any vector left off"
+    keep, _skipped = project.select_map_artists(
+        emb.ids, emb.fused, data.plays, cfg.project.max_map_artists
     )
+    grid = project.cluster_grid(
+        emb.fused[keep], cfg.project.grid_min_cluster_sizes, cfg.project.grid_min_samples
+    )
+    chosen = project.choose_setting(grid)
+    configured = {
+        "min_cluster_size": cfg.project.min_cluster_size,
+        "min_samples": cfg.project.min_samples,
+    }
+    write_json(
+        cfg.out_dir / f"cluster_grid{suffix}.json",
+        {
+            "grid": grid,
+            "rule_choice": chosen,
+            "configured": configured,
+            "configured_matches_rule": all(chosen[k] == v for k, v in configured.items()),
+        },
+    )
+    attached = sum(1 for is_core in proj.core if not is_core)
+    print(
+        f"build: map has {len(proj.ids)} artists, {len(proj.clusters)} clusters "
+        f"(min_cluster_size {configured['min_cluster_size']}, min_samples "
+        f"{configured['min_samples']}), {attached} non-core artists attached, "
+        f"{len(proj.skipped)} artists without any vector left off"
+    )
+    if not all(chosen[k] == v for k, v in configured.items()):
+        print(
+            "build: NOTE the grid rule would now pick min_cluster_size "
+            f"{chosen['min_cluster_size']}, min_samples {chosen['min_samples']}; "
+            "config.toml has other values"
+        )
     era_result = make_eras(cfg, data)
     print(
         f"build: {len(era_result['windows'])} windows, {len(era_result['eras'])} eras "
