@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tastemap import embed, enrich, merge, sessions
+from tastemap import embed, enrich, merge, project, sessions
 from tastemap.config import Config
 from tastemap.models import Listen
 
@@ -60,7 +60,7 @@ def make_embedding(cfg: Config, data: Dataset, method: str | None = None) -> emb
     return embed.build_embedding(
         sessions.artist_sequences(data.artist_ids, data.session_ids),
         data.plays,
-        {aid: embed.tag_weights(info["tags"]) for aid, info in data.artists.items()},
+        artist_tag_weights(data),
         min_artist_plays=e.min_artist_plays,
         window=e.cooc_window,
         sppmi_k=e.sppmi_k,
@@ -70,6 +70,24 @@ def make_embedding(cfg: Config, data: Dataset, method: str | None = None) -> emb
         method=method or e.behavior_method,
         sgns_negative=e.sgns_negative,
         sgns_epochs=e.sgns_epochs,
+        seed=cfg.seed,
+    )
+
+
+def artist_tag_weights(data: Dataset) -> dict[str, dict[str, float]]:
+    return {aid: embed.tag_weights(info["tags"]) for aid, info in data.artists.items()}
+
+
+def make_projection(cfg: Config, data: Dataset, emb: embed.Embedding) -> project.Projection:
+    return project.build_projection(
+        emb.ids,
+        emb.fused,
+        data.plays,
+        artist_tag_weights(data),
+        max_map_artists=cfg.project.max_map_artists,
+        max_perplexity=cfg.project.tsne_max_perplexity,
+        min_cluster_size=cfg.project.min_cluster_size,
+        label_tags=cfg.project.cluster_label_tags,
         seed=cfg.seed,
     )
 
@@ -120,4 +138,10 @@ def build(cfg: Config, method: str | None = None) -> dict[str, Any]:
         f"{int((~emb.has_content).sum())} without content vector), "
         f"behavior={emb.behavior_method}"
     )
-    return {"data": data, "embedding": emb}
+    proj = make_projection(cfg, data, emb)
+    noise = sum(1 for label in proj.cluster if label == project.NOISE)
+    print(
+        f"build: map has {len(proj.ids)} artists, {len(proj.clusters)} clusters, "
+        f"{noise} noise points, {len(proj.skipped)} artists without any vector left off"
+    )
+    return {"data": data, "embedding": emb, "projection": proj}
