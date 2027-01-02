@@ -128,7 +128,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
     <div>
       <h1 className="text-2xl font-semibold mb-2">Stats</h1>
       <p className="text-sm text-muted mb-2">
-        docs/handoff/APPLICATION-STATS-MODEL.md, computed now from {inputs.length} applications ({applied.length} submitted, {vs.resolvedTotal} resolved in the version comparison).
+        Application stats model, computed now from {inputs.length} applications ({applied.length} submitted, {vs.resolvedTotal} resolved in the version comparison).
         Every rate shows its n; unresolved rows never enter a rate. T = {config.tDays} d, V = {config.vDays} d, prior Beta({num(vs.prior.a0, 2)}, {num(vs.prior.b0, 2)})
         {vs.prior.recentred ? " re-centred on the observed rate" : ""}, m = {config.m}, floor = {config.floor}.
       </p>

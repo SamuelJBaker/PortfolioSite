@@ -1,5 +1,5 @@
 /**
- * Application statistics (docs/handoff/APPLICATION-STATS-MODEL.md). Pure
+ * Application statistics (spec: APPLICATION-STATS-MODEL.md, kept outside the repo). Pure
  * functions over ApplicationInput rows; nothing here touches the database,
  * the clock, or Math.random.
  */

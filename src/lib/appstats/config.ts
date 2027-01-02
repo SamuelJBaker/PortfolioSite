@@ -1,5 +1,5 @@
 /**
- * Tunables from stats_config (docs/handoff/APPLICATION-STATS-MODEL.md).
+ * Tunables from stats_config (spec: APPLICATION-STATS-MODEL.md, kept outside the repo).
  * Readers pass the latest row per name; nothing in this library reads the
  * database or the clock.
  */
