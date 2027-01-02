@@ -17,7 +17,8 @@ def run_fetch(cfg: Config, args: argparse.Namespace) -> None:
     ingest_listenbrainz.fetch(cfg)
     lb = ingest_listenbrainz.load_listens(cfg)
     history = ingest_spotify.load_history(cfg.data_dir / "spotify", cfg.spotify.min_ms_played)
-    merged = merge.merge_listens(lb, history.listens, cfg.merge.tolerance_seconds)
+    everything = merge.merge_listens(lb, history.listens, cfg.merge.tolerance_seconds)
+    merged = merge.drop_before(everything, cfg.history_start_ts)
     merge.write_table(pipeline.table_path(cfg), merged)
     matched = sum(1 for row in merged if row.source == merge.SOURCE_MERGED)
     coverage = merge.field_coverage(merged)
@@ -32,6 +33,11 @@ def run_fetch(cfg: Config, args: argparse.Namespace) -> None:
         f"fetch: {len(lb)} listenbrainz + {len(history.listens)} spotify listens, "
         f"{matched} matched, {len(merged)} rows in {pipeline.table_path(cfg).name}"
     )
+    if cfg.history_start is not None:
+        print(
+            f"fetch: history_start {cfg.history_start.isoformat()} left out "
+            f"{len(everything) - len(merged)} earlier listens"
+        )
 
 
 def run_enrich(cfg: Config, args: argparse.Namespace) -> None:
