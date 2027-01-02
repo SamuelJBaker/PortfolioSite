@@ -6,7 +6,14 @@ from pathlib import Path
 from tastemap import ingest_listenbrainz as lb
 from tastemap import ingest_spotify as sp
 from tastemap.config import load_config
-from tastemap.merge import SOURCE_MERGED, merge_listens, normalize_name, read_table, write_table
+from tastemap.merge import (
+    SOURCE_MERGED,
+    drop_before,
+    merge_listens,
+    normalize_name,
+    read_table,
+    write_table,
+)
 from tastemap.models import Listen
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -173,6 +180,22 @@ def test_spotify_parser_on_synthetic_fixture():
     }
 
 
+def test_spotify_start_prefers_offline_timestamp():
+    row = {"ts": "2026-03-01T12:10:00Z", "ms_played": 200000}
+    ended = int(datetime(2026, 3, 1, 12, 10, tzinfo=UTC).timestamp())
+    assert sp.stream_from_json(row).started_at == ended - 200
+    # Paused for a while: the play began well before ts - ms_played.
+    paused = sp.stream_from_json(row | {"offline_timestamp": ended - 500})
+    assert paused.started_at == ended - 500 and paused.ended_at == ended
+    # Milliseconds are accepted; 0, null and a start later than the play
+    # time allows fall back to ts - ms_played.
+    assert sp.stream_from_json(row | {"offline_timestamp": (ended - 500) * 1000}).started_at == (
+        ended - 500
+    )
+    for junk in (0, None, "x", True, ended - 100):
+        assert sp.stream_from_json(row | {"offline_timestamp": junk}).started_at == ended - 200
+
+
 def test_spotify_missing_directory_is_empty(tmp_path):
     history = sp.load_history(tmp_path / "nope", 30000)
     assert history.streams == [] and history.listens == []
@@ -305,8 +328,17 @@ def test_name_rule_applies_only_when_a_side_has_no_id():
     # and the merged row inherits the stream's id.
     merged = merge_listens([lb_row(1000)], [with_id(sp_row(1100), ID_A)], 120)
     assert len(merged) == 1 and merged[0].spotify_id == ID_A
-    # ...but not past the name rule's tighter window, even inside the id window.
-    assert len(merge_listens([lb_row(1000)], [with_id(sp_row(800), ID_A)], 120)) == 2
+    # A listen stamped at the end of the play (stream 800 to 1000) matches too,
+    # but not one past the end plus the tolerance.
+    assert len(merge_listens([lb_row(1000)], [with_id(sp_row(800), ID_A)], 120)) == 1
+    assert len(merge_listens([lb_row(1121)], [with_id(sp_row(800), ID_A)], 120)) == 2
+
+
+def test_back_to_back_repeats_pair_up_whichever_end_is_stamped():
+    streams = [sp_row(1000), sp_row(1200)]  # 200 s each, played twice in a row
+    for stamps in ((1000, 1200), (1200, 1400)):  # stamped at starts, then at ends
+        merged = merge_listens([lb_row(at) for at in stamps], streams, 120)
+        assert [row.source for row in merged] == [SOURCE_MERGED, SOURCE_MERGED], stamps
 
 
 def test_id_match_beats_a_closer_name_match():
@@ -330,3 +362,9 @@ def test_table_round_trip_keeps_the_new_fields(tmp_path):
     assert report["listens"] == 2
     assert report["spotify_id"] == {"count": 1, "pct": 50.0}
     assert report["duration_ms"] == {"count": 1, "pct": 50.0}
+
+
+def test_drop_before_keeps_the_boundary_and_none_keeps_all():
+    rows = [lb_row(99), sp_row(100), lb_row(101)]
+    assert [row.listened_at for row in drop_before(rows, 100)] == [100, 101]
+    assert drop_before(rows, None) == rows
