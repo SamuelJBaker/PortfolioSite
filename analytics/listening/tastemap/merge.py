@@ -1,13 +1,17 @@
 """Merge listens across sources and write the normalized table.
 
-Dedupe rules (UNVALIDATED until a real Spotify export arrives). A ListenBrainz
-listen and a Spotify stream are the same play when:
+Dedupe rules. A ListenBrainz listen and a Spotify stream are the same play
+when lb.listened_at lies in [stream start - tolerance, stream end + tolerance]
+(start = ts - ms_played, end = ts) and:
 
-1. id rule, when both rows carry a Spotify track id: the ids are equal and
-   lb.listened_at lies in [stream start - tolerance, stream end + tolerance],
-   where start = ts - ms_played and end = ts;
+1. id rule, when both rows carry a Spotify track id: the ids are equal;
 2. name rule, only when either row has no id: normalized artist and track
-   match and abs(lb.listened_at - stream start) <= tolerance.
+   match.
+
+The window reaches to the end of the stream because ListenBrainz often stamps
+a listen with the time the play finished, not the time it began (seen on the
+real export: a name rule limited to the start time left about 1,400 plays of
+2026 in the table twice).
 
 Two rows that both have ids and whose ids differ never merge. The merged row
 keeps the ListenBrainz identity (timestamp, names, MBIDs) and takes the
@@ -76,23 +80,23 @@ def merge_listens(
             by_id[listen.spotify_id].append(index)
         by_key[_key(listen)].append(index)
 
-    # (rule rank, gap, spotify index, lb index); rank 0 = id rule, 1 = name rule
+    # (rule rank, gap, spotify index, lb index); rank 0 = id rule, 1 = name rule.
+    # gap is the distance to the nearer end of the stream, since a listen may
+    # be stamped with either.
     candidates: list[tuple[int, int, int, int]] = []
     for s_index, stream in enumerate(spotify):
-        if stream.spotify_id:
-            low = stream.listened_at - tolerance_seconds
-            high = _stream_end(stream) + tolerance_seconds
-            for l_index in by_id.get(stream.spotify_id, ()):
-                at = listenbrainz[l_index].listened_at
-                if low <= at <= high:
-                    candidates.append((0, abs(at - stream.listened_at), s_index, l_index))
-        for l_index in by_key.get(_key(stream), ()):
-            other = listenbrainz[l_index]
-            if stream.spotify_id and other.spotify_id:
-                continue  # both have ids: only the id rule may match them
-            gap = abs(other.listened_at - stream.listened_at)
-            if gap <= tolerance_seconds:
-                candidates.append((1, gap, s_index, l_index))
+        start, end = stream.listened_at, _stream_end(stream)
+        ranked = [(0, i) for i in by_id.get(stream.spotify_id or "", ())]
+        # When both rows have ids, only the id rule may match them.
+        ranked += [
+            (1, i)
+            for i in by_key.get(_key(stream), ())
+            if not (stream.spotify_id and listenbrainz[i].spotify_id)
+        ]
+        for rank, l_index in ranked:
+            at = listenbrainz[l_index].listened_at
+            if start - tolerance_seconds <= at <= end + tolerance_seconds:
+                candidates.append((rank, min(abs(at - start), abs(at - end)), s_index, l_index))
     candidates.sort()
 
     lb_taken: dict[int, int] = {}
@@ -121,6 +125,13 @@ def merge_listens(
     merged.extend(stream for s_index, stream in enumerate(spotify) if s_index not in sp_taken)
     merged.sort(key=sort_key)
     return merged
+
+
+def drop_before(listens: list[Listen], start_ts: int | None) -> list[Listen]:
+    """Keep listens that started at or after start_ts; None keeps everything."""
+    if start_ts is None:
+        return listens
+    return [listen for listen in listens if listen.listened_at >= start_ts]
 
 
 # -- normalized table (SQLite) -------------------------------------------------
