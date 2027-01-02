@@ -1,7 +1,7 @@
 # tastemap
 
-Offline pipeline that turns listening history (ListenBrainz now, Spotify
-extended history later) into one versioned JSON artifact, `out/taste.v1.json`,
+Offline pipeline that turns listening history (ListenBrainz and the Spotify
+extended streaming history) into one versioned JSON artifact, `out/taste.v1.json`,
 for the /listening page. Phase L1 ships the pipeline, the contract, tests, and
 preview PNGs. It ships no site UI and uploads nothing.
 
@@ -64,22 +64,36 @@ export plus incremental updates, not repeated full exports.
 ## Spotify extended streaming history
 
 Drop the export's `Streaming_History_Audio_*.json` files into `data/spotify/`
-and run `fetch` again. Rows with no track name or under 30 s played are kept
-for skip statistics but are not listens. A Spotify stream and a ListenBrainz
-listen are treated as one play when:
+and run `fetch` again (the `Streaming_History_Video_*.json` files are not
+read). Rows with no track name or under 30 s played are kept for skip
+statistics but are not listens.
 
-1. both carry a Spotify track id, the ids are equal, and the ListenBrainz
-   timestamp lies between the stream's start minus 120 s and its end plus
-   120 s; or
-2. either side has no id, normalized artist and track match, and the start
-   times are within 120 s.
+A play starts at the row's `offline_timestamp` when it has one (exports carry
+it from late 2022) and at `ts - ms_played` otherwise; `ts` is when it ended.
+The two differ whenever a play was paused.
 
-Only listens submitted through the ListenBrainz Spotify connection carry an id
-(0.75 percent of the history at the time of writing; Last.fm imports have
-none), so most matches will come from rule 2. Both rules have only been tested
-on synthetic data; check the match count that `fetch` prints when the real
-export arrives. `fetch` also writes `out/field_coverage.json` (share of
-listens with spotify_id, isrc, duration_ms).
+`history_start` in `config.toml` cuts the merged table: listens that began
+before that local date are left out, whatever their source. The raw files stay
+whole in `data/`, so changing the date only needs another `fetch`.
+
+A Spotify stream and a ListenBrainz listen are treated as one play when the
+ListenBrainz timestamp lies between the stream's start minus 120 s and its end
+plus 120 s, and:
+
+1. both carry a Spotify track id and the ids are equal; or
+2. either side has no id, and normalized artist and track match.
+
+The window runs to the end of the stream because ListenBrainz stamps many
+listens with the time the play finished. On the real export (December 2026)
+12,435 of 13,731 ListenBrainz listens matched a stream; of the rest, about 600
+are newer than the export and the others have no unclaimed stream of at
+least 30 s with the same names in that window. `fetch` prints the match count and writes
+`out/field_coverage.json` (share of listens with spotify_id, isrc,
+duration_ms).
+
+Spotify rows carry no MusicBrainz ids. An artist heard only on Spotify gets
+tags only if its name matches an artist that ListenBrainz resolved; otherwise
+it is untagged and its content vector is imputed from co-listening neighbors.
 
 ## Determinism
 
@@ -134,6 +148,7 @@ To test the empty state, remove the object the same way:
 |---|---|---|
 | `seed` | 20261229 | Seed for every stochastic stage |
 | `timezone` | America/New_York | Calendar windows and night hours |
+| `history_start` | 2022-01-01 | Listens that began before this local date are left out of `listens.sqlite`; empty keeps everything |
 | `listenbrainz.user` | Bobcat908 | Public username; `LISTENBRAINZ_USER` overrides |
 | `listenbrainz.user_agent` | tastemap/0.1 ( https://samueljbaker.dev ) | Sent on every request |
 | `listenbrainz.min_interval_listenbrainz` | 1.0 | Seconds between requests to ListenBrainz |
@@ -143,7 +158,7 @@ To test the empty state, remove the object the same way:
 | `listenbrainz.recording_batch_size` | 200 | Recording MBIDs per metadata request |
 | `listenbrainz.export_poll_initial` / `export_poll_max` | 30 / 120 | Export polling delays, seconds |
 | `spotify.min_ms_played` | 30000 | Shorter streams are not listens |
-| `merge.tolerance_seconds` | 120 | Cross-source dedupe tolerance, id rule and name rule (unvalidated) |
+| `merge.tolerance_seconds` | 120 | Cross-source dedupe: widens the stream's start-to-end window on each side |
 | `enrich.min_tag_count` | 2 | Minimum count for tags without a genre MBID |
 | `enrich.top_tags_per_artist` | 10 | Tags per artist in era distributions |
 | `sessions.session_gap_minutes` | 30 | A longer gap starts a new session |
@@ -158,7 +173,7 @@ To test the empty state, remove the object the same way:
 | `embed.sanity_top_artists` / `sanity_neighbors` | 20 / 8 | Neighbor table size |
 | `project.max_map_artists` | 600 | Cap on map artists, by plays |
 | `project.tsne_max_perplexity` | 30 | perplexity = min(this, (n - 1) / 3) |
-| `project.min_cluster_size` / `min_samples` | 8 / 1 | HDBSCAN, chosen from the grid: most clusters within 5 to 8, no duplicate labels |
+| `project.min_cluster_size` / `min_samples` | 12 / 1 | HDBSCAN, chosen from the grid: most clusters within 5 to 8, no duplicate labels |
 | `project.grid_min_cluster_sizes` / `grid_min_samples` | [5, 8, 12] / [1, 2, 3] | Grid written to `out/cluster_grid.json` on every build |
 | `project.attach_k` | 5 | Nearest core artists that vote a non-core artist into a cluster |
 | `project.cluster_label_tags` | 3 | Tags per cluster label |
@@ -174,7 +189,7 @@ To test the empty state, remove the object the same way:
 | `profile.night_start_hour` / `night_end_hour` | 22 / 4 | Night, local time |
 | `profile.low_confidence_listens` | 150 | Below this a window or era is flagged |
 | `export.float_decimals` | 4 | Rounding in the JSON |
-| `export.max_bytes` | 300000 | Above this, `eras[].artist_plays` is dropped |
+| `export.max_bytes` | 500000 | Above this, `eras[].artist_plays` is dropped |
 | `preview.docs_dir` | ../../../docs/listening-l2 | Where preview PNGs are copied (outside the repo); empty disables |
 | `preview.*` | site palette | Colors and label count of the PNGs |
 
