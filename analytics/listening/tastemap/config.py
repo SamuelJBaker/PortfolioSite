@@ -7,9 +7,11 @@ import json
 import os
 import tomllib
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.toml"
 USER_ENV = "LISTENBRAINZ_USER"
@@ -34,6 +36,7 @@ SECTIONS = (
 class Config:
     seed: int
     timezone: str
+    history_start: date | None
     listenbrainz: SimpleNamespace
     spotify: SimpleNamespace
     merge: SimpleNamespace
@@ -55,6 +58,15 @@ class Config:
     @property
     def out_dir(self) -> Path:
         return self.root / "out"
+
+    @property
+    def history_start_ts(self) -> int | None:
+        """Unix time of local midnight on history_start; None keeps everything."""
+        if self.history_start is None:
+            return None
+        day = self.history_start
+        local = datetime(day.year, day.month, day.day, tzinfo=ZoneInfo(self.timezone))
+        return int(local.timestamp())
 
     @property
     def config_hash(self) -> str:
@@ -79,6 +91,14 @@ def load_config(path: Path | str | None = None, env: dict[str, str] | None = Non
     if not isinstance(raw["seed"], int):
         raise ValueError(f"{path}: seed must be an integer")
 
+    start = raw.get("history_start", "")
+    if not isinstance(start, str):
+        raise ValueError(f"{path}: history_start must be a YYYY-MM-DD string or empty")
+    try:
+        history_start = date.fromisoformat(start) if start else None
+    except ValueError as exc:
+        raise ValueError(f"{path}: history_start must be a YYYY-MM-DD string or empty") from exc
+
     user = env.get(USER_ENV)
     if user:
         raw["listenbrainz"] = {**raw["listenbrainz"], "user": user}
@@ -87,6 +107,7 @@ def load_config(path: Path | str | None = None, env: dict[str, str] | None = Non
     return Config(
         seed=raw["seed"],
         timezone=raw["timezone"],
+        history_start=history_start,
         raw=raw,
         root=path.resolve().parent,
         **sections,

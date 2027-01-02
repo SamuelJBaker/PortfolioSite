@@ -5,6 +5,9 @@
 seed = 20261229
 # Calendar windows and night hours are evaluated in this timezone.
 timezone = "America/New_York"
+# Listens that started before this local date (in `timezone`) are left out of
+# out/listens.sqlite, whatever their source. Empty string: keep everything.
+history_start = "2022-01-01"
 
 [listenbrainz]
 # Public username. The environment variable LISTENBRAINZ_USER overrides it.
@@ -30,9 +33,9 @@ export_poll_max = 120
 min_ms_played = 30000
 
 [merge]
-# A ListenBrainz listen and a Spotify stream are the same play when artist and
-# track match and the start times differ by at most this many seconds.
-# UNVALIDATED until a real Spotify export arrives.
+# A ListenBrainz listen and a Spotify stream are the same play when the track
+# matches (by Spotify id, else by artist and track name) and the listen falls
+# between the stream's start and end, widened by this many seconds each side.
 tolerance_seconds = 120
 
 [enrich]
@@ -72,7 +75,7 @@ tsne_max_perplexity = 30
 # among settings with 5 to 8 clusters the one with the most clusters (then
 # fewest noise, larger min_cluster_size, smaller min_samples), skipping any
 # whose clusters share a tag label.
-min_cluster_size = 8
+min_cluster_size = 12
 min_samples = 1
 # Grid reported on every build, for retuning.
 grid_min_cluster_sizes = [5, 8, 12]
@@ -104,7 +107,7 @@ low_confidence_listens = 150
 
 [export]
 float_decimals = 4
-max_bytes = 300000
+max_bytes = 500000
 
 [preview]
 label_top_artists = 40
